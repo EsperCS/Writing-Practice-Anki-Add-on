@@ -1,0 +1,296 @@
+"""Pure logic for the Writing Practice add-on (no Anki / Qt imports, so it is unit-testable)."""
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import tempfile
+import time
+from dataclasses import dataclass, field
+from typing import Iterable
+
+# ---------------------------------------------------------------- text cleanup
+
+_SOUND = re.compile(r"\[sound:[^\]]*\]")
+_BREAK = re.compile(r"<\s*(?:br|/div|/p|/li)\s*/?\s*>", re.I)
+_TAG = re.compile(r"<[^>]+>")
+_PAREN = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
+
+# Placeholder words in phrases like "give sb up" / "take sth for granted".
+_PLACEHOLDERS = {
+    "sb", "sth", "somebody", "something", "someone", "one", "ones", "oneself",
+    "yourself", "o.s", "s.o", "s.t", "sbd",
+}
+
+
+_SLASH_PLACEHOLDER = re.compile(
+    r"\b(?:sb|sth|somebody|something|someone)(?:\s*/\s*(?:sb|sth|somebody|something|someone))+",
+    re.I,
+)
+
+
+def clean_html(raw: str) -> str:
+    """Strip Anki markup (HTML, [sound:...], entities) and collapse whitespace."""
+    s = _SOUND.sub(" ", raw or "")
+    s = _BREAK.sub(" ", s)
+    s = _TAG.sub("", s)
+    s = html.unescape(s).replace("\xa0", " ")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+# ---------------------------------------------------------------- stemming
+
+_SUFFIXES = ("ies", "ied", "ing", "ed", "es", "s", "e", "y")
+_VOWELS = set("aeiou")
+
+
+_IRREGULAR = {
+    "was": "be", "were": "be", "been": "be", "am": "be", "is": "be", "are": "be",
+    "had": "have", "has": "have", "did": "do", "does": "do", "done": "do",
+    "went": "go", "gone": "go", "goes": "go", "gave": "give", "given": "give",
+    "took": "take", "taken": "take", "made": "make", "came": "come", "got": "get",
+    "gotten": "get", "saw": "see", "seen": "see", "knew": "know", "known": "know",
+    "thought": "think", "brought": "bring", "bought": "buy", "caught": "catch",
+    "taught": "teach", "found": "find", "told": "tell", "said": "say", "felt": "feel",
+    "left": "leave", "kept": "keep", "held": "hold", "ran": "run", "began": "begin",
+    "begun": "begin", "wrote": "write", "written": "write", "spoke": "speak",
+    "spoken": "speak", "broke": "break", "broken": "break", "chose": "choose",
+    "chosen": "choose", "drew": "draw", "drawn": "draw", "grew": "grow", "grown": "grow",
+    "led": "lead", "lost": "lose", "met": "meet", "paid": "pay", "put": "put",
+    "rose": "rise", "risen": "rise", "sold": "sell", "sent": "send", "set": "set",
+    "stood": "stand", "understood": "understand", "won": "win", "ate": "eat",
+    "eaten": "eat", "fell": "fall", "fallen": "fall", "wore": "wear", "worn": "wear",
+    "men": "man", "women": "woman", "children": "child", "people": "person",
+}
+
+
+def stem(word: str) -> str:
+    """A tiny suffix stemmer. Only needs to map inflections of a word to the same key."""
+    w = word.lower().strip("'")
+    if w.endswith("'s"):
+        w = w[:-2]
+    w = _IRREGULAR.get(w, w)
+    if len(w) <= 3:
+        return w
+    for suf in _SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[: -len(suf)] + ("i" if suf in ("ies", "ied", "y") else "")
+            break
+    # running -> runn -> run
+    if len(w) >= 4 and w[-1] == w[-2] and w[-1] not in _VOWELS and w[-1] not in "lsz":
+        w = w[:-1]
+    return w
+
+
+def tokenize(text: str) -> list[str]:
+    return [stem(t) for t in _WORD.findall(text or "")]
+
+
+# ---------------------------------------------------------------- vocabulary items
+
+
+@dataclass
+class VocabItem:
+    nid: int
+    deck: str
+    front: str
+    back: str
+    variants: list[list[str]] = field(default_factory=list)  # each variant = list of stems
+
+    @property
+    def term(self) -> str:
+        return self.front
+
+
+def build_variants(front: str) -> list[list[str]]:
+    """'analyse / analyze (v)' -> [['analys'], ['analyz']]; 'give sb up' -> [['giv', 'up']]."""
+    text = _PAREN.sub(" ", clean_html(front))
+    text = _SLASH_PLACEHOLDER.sub("sb", text)  # "give sb/sth up" must not be split on "/"
+    parts = [p for p in re.split(r"\s*[/;,]\s*|\s+/\s+|\s+or\s+", text) if p.strip()]
+    variants: list[list[str]] = []
+    for part in parts:
+        words = [w for w in _WORD.findall(part) if w.lower() not in _PLACEHOLDERS]
+        stems = [stem(w) for w in words]
+        if stems and stems not in variants:
+            variants.append(stems)
+    return variants
+
+
+def make_item(nid: int, deck: str, front: str, back: str) -> VocabItem:
+    return VocabItem(
+        nid=nid,
+        deck=deck,
+        front=clean_html(front),
+        back=clean_html(back),
+        variants=build_variants(front),
+    )
+
+
+def _phrase_in(stems: list[str], tokens: list[str], gap: int = 3) -> bool:
+    """True if `stems` appear in order in `tokens`, allowing up to `gap` words between each."""
+    if not stems:
+        return False
+    if len(stems) == 1:
+        return stems[0] in set(tokens)
+    for i, tok in enumerate(tokens):
+        if tok != stems[0]:
+            continue
+        pos, ok = i, True
+        for nxt in stems[1:]:
+            window = tokens[pos + 1 : pos + 2 + gap]
+            if nxt not in window:
+                ok = False
+                break
+            pos = pos + 1 + window.index(nxt)
+        if ok:
+            return True
+    return False
+
+
+def used_items(items: Iterable[VocabItem], text: str) -> set[int]:
+    """Return the nids of items whose headword (or a variant) appears in `text`."""
+    tokens = tokenize(text)
+    if not tokens:
+        return set()
+    return {it.nid for it in items if any(_phrase_in(v, tokens) for v in it.variants)}
+
+
+def count_words(text: str) -> int:
+    return len(_WORD.findall(text or ""))
+
+
+# ---------------------------------------------------------------- selecting today's words
+
+
+def dedupe_by_note(rows: Iterable[tuple[int, str, str, str]]) -> list[VocabItem]:
+    """rows = (nid, deck, front, back). Keep the first card per note, drop empty fronts."""
+    seen: set[int] = set()
+    out: list[VocabItem] = []
+    for nid, deck, front, back in rows:
+        if nid in seen:
+            continue
+        seen.add(nid)
+        item = make_item(nid, deck, front, back)
+        if item.front:
+            out.append(item)
+    return out
+
+
+_CLOZE = re.compile(r"\{\{c\d+::(.*?)(?:::.*?)?\}\}", re.S)
+
+
+def split_cloze(text: str) -> tuple[str, str]:
+    """'The {{c1::cat}} sat' -> ('cat', 'The [...] sat'): answers become the word, the rest the context."""
+    answers = [clean_html(a) for a in _CLOZE.findall(text or "")]
+    context = _CLOZE.sub("[...]", text or "")
+    return ", ".join(a for a in answers if a), context
+
+
+def pick_fields(fields: dict[str, str], order: list[str], mapping: list[str] | None) -> tuple[str, str]:
+    """Choose (word, meaning). `mapping` = [word_field, meaning_field]; falls back to the first two fields."""
+    if mapping and len(mapping) == 2 and all(m in fields for m in mapping):
+        return fields[mapping[0]], fields[mapping[1]]
+    values = [fields[n] for n in order]
+    return (values[0] if values else ""), (values[1] if len(values) > 1 else "")
+
+
+def shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: max(limit - 1, 1)].rstrip() + "…"
+
+
+# ---------------------------------------------------------------- storage
+
+
+def read_json(path: str, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json_atomic(path: str, data) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)  # atomic: a crash never leaves a half-written file
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+class Store:
+    """Entries + current draft, kept as one JSON file under the add-on's user_files/."""
+
+    def __init__(self, path: str):
+        self.path = path
+
+    def _load(self) -> dict:
+        data = read_json(self.path, None)
+        if isinstance(data, dict):
+            data.setdefault("entries", [])
+            data.setdefault("draft", {})
+            return data
+        return {"entries": [], "draft": {}}
+
+    def _save(self, data: dict) -> None:
+        write_json_atomic(self.path, data)
+
+    # drafts ---------------------------------------------------------
+    def get_draft(self, day: str) -> dict:
+        d = self._load()["draft"]
+        return d if d.get("day") == day else {}
+
+    def set_draft(self, day: str, topic: str, text: str) -> None:
+        data = self._load()
+        data["draft"] = {"day": day, "topic": topic, "text": text}
+        self._save(data)
+
+    def clear_draft(self) -> None:
+        data = self._load()
+        data["draft"] = {}
+        self._save(data)
+
+    # entries --------------------------------------------------------
+    def add_entry(
+        self, day: str, topic: str, text: str, used: list[str], total: int, feedback: dict | None = None
+    ) -> dict:
+        entry = {
+            "id": int(time.time() * 1000),
+            "day": day,
+            "topic": topic,
+            "text": text,
+            "words": count_words(text),
+            "used": used,
+            "total": total,
+        }
+        if feedback:
+            entry["feedback"] = feedback
+        data = self._load()
+        data["entries"].append(entry)
+        self._save(data)
+        return entry
+
+    def update_entry(self, entry_id: int, **fields) -> bool:
+        """Change fields of a saved entry (e.g. after re-saving or re-grading). False if it is gone."""
+        data = self._load()
+        for e in data["entries"]:
+            if e.get("id") == entry_id:
+                e.update(fields)
+                if "text" in fields:
+                    e["words"] = count_words(fields["text"])
+                self._save(data)
+                return True
+        return False
+
+    def entries(self) -> list[dict]:
+        return sorted(self._load()["entries"], key=lambda e: e.get("id", 0), reverse=True)
+
+    def delete_entry(self, entry_id: int) -> None:
+        data = self._load()
+        data["entries"] = [e for e in data["entries"] if e.get("id") != entry_id]
+        self._save(data)

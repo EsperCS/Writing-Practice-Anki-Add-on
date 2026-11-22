@@ -1,0 +1,507 @@
+"""Offscreen smoke test for the dialogs (needs Anki's Python env: aqt + PyQt6).
+
+Run: QT_QPA_PLATFORM=offscreen <anki-venv>/python tests/smoke_ui.py
+"""
+import os
+import sys
+import tempfile
+import time
+import types
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+# Load the package without running its __init__ (which needs a live Anki main window).
+pkg = types.ModuleType("writing_practice")
+pkg.__path__ = [os.path.join(root, "writing_practice")]
+sys.modules["writing_practice"] = pkg
+
+from aqt.qt import QApplication  # noqa: E402
+
+from writing_practice import ai, core, i18n, prompting, ui  # noqa: E402
+
+i18n.set_language("vi")  # the first (long) pass checks the Vietnamese interface; an English pass follows at the end
+CUSTOM = i18n.t("main.custom_preset")
+
+app = QApplication.instance() or QApplication([])
+tmp = tempfile.TemporaryDirectory()
+store = core.Store(os.path.join(tmp.name, "user_files", "data.json"))
+settings = ai.AiSettings(os.path.join(tmp.name, "user_files", "ai_settings.json"))
+
+
+def wait_until(cond, secs=5):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert cond(), "timed out waiting for background work"
+
+
+def loader(mode):
+    rows = [
+        (1, "A::B", "analyze", "phân tích " * 30),
+        (2, "A::B", "give sb/sth up", "từ bỏ"),
+        (3, "C", "brief", "ngắn gọn"),
+    ]
+    return core.dedupe_by_note(rows[:2] if mode == "new" else rows)
+
+
+FB = {
+    "overall": "Bài rất ổn.",
+    "vocab": [{"word": "analyze", "verdict": "correct", "note": "ok"}],
+    "grammar": [],
+    "rewrite": "Better.",
+    "suggestions": [],
+    "model": "fake/model:free",
+}
+calls = []
+
+
+def grader(s, topic, text, items):
+    calls.append((s["api_key"], topic, text, [i.front for i in items]))
+    if text.startswith("RAISE"):
+        raise ai.AiError("quota", "Đã hết lượt miễn phí")
+    return dict(FB)
+
+
+dlg = ui.WritingDialog(None, loader, store, {"max_meaning_chars": 40}, settings, grader=grader)
+assert dlg.table.rowCount() == 3, dlg.table.rowCount()
+assert dlg.table.item(0, 2).text().endswith("…")  # long meaning is shortened
+
+dlg.editor.setPlainText("Yesterday I analyzed my notes and gave it up.")
+dlg._on_text_settled()
+assert dlg.used == {1, 2}, dlg.used
+assert dlg.table.item(0, 0).text() == "✓" and dlg.table.item(2, 0).text() == ""
+assert "2/3" in dlg.progress.text(), dlg.progress.text()
+
+dlg.deck.setCurrentText("C")  # deck filter
+assert dlg.table.rowCount() == 1
+dlg.deck.setCurrentIndex(0)
+
+# --- AI: no key -> opens settings; if the user cancels nothing is sent
+opened = []
+dlg._open_settings = lambda: (opened.append(1), False)[1]
+dlg._grade()
+assert opened and not calls and not dlg.grading
+
+# --- style bar: defaults, picking a preset, typing a custom level/exam
+assert dlg.preset_box.currentText() == "Luyện hằng ngày"
+AUTO_LABEL, NONE_LABEL = prompting.level_label("auto"), prompting.exam_label("none")
+assert (dlg.level_box.currentText(), dlg.exam_box.currentText()) == (AUTO_LABEL, NONE_LABEL) == ("Tự nhận diện", "Không thi")
+assert settings.load()["level"] == "auto" and settings.load()["exam"] == "none"  # stored as codes, not labels
+dlg._on_preset_picked(dlg.preset_box.findData("ielts"))
+s = settings.load()
+assert s["preset"] == "ielts" and s["exam"] == "IELTS" and s["profile"]["scoring"] == "criteria"
+assert dlg.exam_box.currentText() == "IELTS" and dlg.preset_box.currentText() == "Thi IELTS"
+dlg.level_box.setCurrentText("B2")
+dlg._on_level_exam()
+assert settings.load()["level"] == "B2" and dlg.preset_box.currentText() == CUSTOM  # now customised
+dlg._on_preset_picked(dlg.preset_box.findData("daily"))
+assert dlg.level_box.currentText() == AUTO_LABEL and settings.load()["profile"]["scoring"] == "none"
+
+# --- Copy prompt: works without a key, copies the filled-in prompt, needs an essay
+from aqt.qt import QApplication as _QApp  # noqa: E402
+
+assert not settings.has_key()
+_QApp.clipboard().setText("untouched")
+dlg.btn_copy.click()
+clip = _QApp.clipboard().text()
+assert "Yesterday I analyzed my notes" in clip and "- analyze:" in clip and "không dùng JSON" in clip
+assert dlg.btn_copy.text() == "Đã copy ✔"
+dlg2_empty = ui.WritingDialog(None, loader, core.Store(os.path.join(tmp.name, "other", "d.json")), {}, settings, grader=grader)
+_QApp.clipboard().setText("untouched")
+orig_info = ui.QMessageBox.information
+ui.QMessageBox.information = staticmethod(lambda *a, **k: None)  # no modal box in tests
+dlg2_empty.btn_copy.click()
+ui.QMessageBox.information = orig_info
+assert _QApp.clipboard().text() == "untouched"  # empty essay: nothing copied
+
+# --- topic suggestions
+topic_calls = []
+TOPICS = [
+    {"title": "A skill I gave up too early", "angle": "Kể về kỹ năng bỏ dở", "words": ["analyze", "give sb/sth up"]},
+    {"title": "Why details matter", "angle": "Quan điểm", "words": ["brief"]},
+]
+
+
+def suggester(s, items, hint, avoid):
+    topic_calls.append((s["api_key"], hint, list(avoid), [i.front for i in items]))
+    if hint == "BOOM":
+        raise ai.AiError("quota", i18n.t("err.quota"))  # the add-on's own message, in the current language
+    return {"topics": [dict(t) for t in TOPICS], "model": "fake/model:free"}
+
+
+dlg.suggester = suggester
+# no key: opens settings and nothing is requested if the user cancels
+opened.clear()
+dlg._suggest_topic()
+assert opened and not topic_calls
+
+settings.update(api_key="sk-test")
+# TopicDialog on its own: loads on open, lists topics + target words, choosing works
+state = {"key": None, "hint": "", "topics": [], "seen": [], "model": ""}
+td = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "", avoid), state)
+assert td.loading and not td.btn_use.isEnabled()
+wait_until(lambda: not td.loading)
+assert td.listing.count() == 2 and "Từ nên dùng: analyze, give sb/sth up" in td.listing.item(0).text()
+assert "fake/model:free" in td.source.text() and td.btn_use.isEnabled()
+td.listing.setCurrentRow(1)
+td._use()
+assert td.chosen["title"] == "Why details matter"
+assert state["seen"] == ["A skill I gave up too early", "Why details matter"]
+# "Gợi ý khác" sends the titles already shown so the AI avoids repeating them
+td2 = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "", avoid), state)
+assert not td2.loading and td2.listing.count() == 2  # cached: reopening is free
+td2._more()
+wait_until(lambda: not td2.loading)
+assert topic_calls[-1][2] == ["A skill I gave up too early", "Why details matter"]
+# errors are shown inside the dialog, not raised
+bad_state = {"key": None, "hint": "", "topics": [], "seen": [], "model": ""}
+td3 = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "BOOM", avoid), bad_state)
+wait_until(lambda: not td3.loading)
+assert "hết lượt miễn phí" in td3.status.text() and td3.listing.count() == 0 and td3.btn_more.isEnabled()
+
+
+class FakeTopicDialog:
+    """Stands in for the modal TopicDialog: picks the first suggestion without blocking the test."""
+
+    shown = []
+
+    def __init__(self, parent, fetch, st):
+        self.st, self.fetch, self.chosen = st, fetch, None
+        FakeTopicDialog.shown.append(st)
+
+    def exec(self):
+        if not self.st["topics"]:
+            self.st["topics"] = self.fetch([])["topics"]
+        self.chosen = self.st["topics"][0]
+        return ui.QDialog.DialogCode.Accepted
+
+
+RealTopicDialog = ui.TopicDialog
+ui.TopicDialog = FakeTopicDialog
+dlg.editor.setPlainText("")  # nothing written yet, so target words show 🎯 rather than ✓
+dlg._on_text_settled()
+dlg.topic.setText("travel")
+topic_calls.clear()
+dlg._suggest_topic()
+assert topic_calls and topic_calls[0][1] == "travel" and topic_calls[0][3] == ["analyze", "give sb/sth up", "brief"]
+assert dlg.topic.text() == "A skill I gave up too early"
+assert dlg.targets == {1, 2} and dlg.table.item(0, 0).text() == "🎯" and dlg.table.item(2, 0).text() == ""
+assert "🎯 0/2" in dlg.progress.text() or "🎯 1/2" in dlg.progress.text() or "🎯 2/2" in dlg.progress.text()
+# reopening after picking keeps the cached batch (the picked title must not become the new hint)
+n = len(topic_calls)
+dlg._suggest_topic()
+assert len(topic_calls) == n and FakeTopicDialog.shown[-1]["hint"] == "travel"
+# a word typed in the essay turns its 🎯 into ✓
+dlg.editor.setPlainText("I analyzed it.")
+dlg._on_text_settled()
+assert dlg.table.item(0, 0).text() == "✓" and dlg.table.item(1, 0).text() == "🎯"
+assert "🎯 1/2" in dlg.progress.text()
+# recent topics from saved essays are sent, newest first
+old = store.add_entry("2026-11-20", "Old saved topic", "text", [], 3)
+dlg.topic.setText("")
+dlg._applied_topic = ""
+topic_calls.clear()
+dlg._suggest_topic()
+assert topic_calls and "Old saved topic" in topic_calls[0][2]
+store.delete_entry(old["id"])  # keep the store clean for the checks below
+# changing the deck filter drops targets that are no longer visible
+dlg.deck.setCurrentText("C")
+assert dlg.targets == set()
+dlg.deck.setCurrentIndex(0)
+ui.TopicDialog = RealTopicDialog
+dlg.editor.setPlainText("Yesterday I analyzed my notes and gave it up.")
+dlg._on_text_settled()
+dlg.topic.setText("")
+
+# --- AI: success (key saved first)
+settings.update(api_key="sk-test")
+dlg._grade()
+assert dlg.grading and not dlg.btn_ai.isEnabled()
+wait_until(lambda: not dlg.grading)
+assert calls[0][0] == "sk-test" and calls[0][3] == ["analyze", "give sb/sth up", "brief"]
+assert dlg.feedback["overall"] == "Bài rất ổn."
+assert "Bài rất ổn." in dlg.feedback_view.toPlainText() and "fake/model:free" in dlg.feedback_view.toPlainText()
+assert dlg.btn_ai.isEnabled() and dlg.btn_ai.text() == "Chấm lại"
+
+# --- save carries the feedback; saving again updates instead of duplicating
+dlg.topic.setText("study habits")
+dlg._save_entry()
+assert len(store.entries()) == 1 and store.entries()[0]["feedback"]["overall"] == "Bài rất ổn."
+assert store.entries()[0]["used"] == ["analyze", "give sb/sth up"]
+assert store.get_draft(ui.today()) == {}
+dlg.editor.setPlainText("Yesterday I analyzed my notes.")
+dlg._save_entry()
+assert len(store.entries()) == 1 and "Yesterday" in store.entries()[0]["text"]
+
+# --- AI error is shown, not raised; key problems reopen settings
+dlg.editor.setPlainText("RAISE quota")
+dlg._grade()
+wait_until(lambda: not dlg.grading)
+assert "hết lượt" in dlg.feedback_view.toPlainText()
+assert dlg.feedback["overall"] == "Bài rất ổn."  # a failed re-grade keeps the previous feedback
+
+# --- history shows text + AI feedback
+hist = ui.HistoryDialog(None, store)
+shown = hist.view.toPlainText()
+assert hist.listing.count() == 1 and "Yesterday" in shown and "Nhận xét của AI" in shown and "Bài rất ổn." in shown
+
+# --- unsaved work is kept as a draft on close; saved work is not
+dlg2 = ui.WritingDialog(None, loader, store, {}, settings, grader=grader)
+dlg2.editor.setPlainText("unsaved text")
+dlg2.close()
+assert store.get_draft(ui.today())["text"] == "unsaved text"
+dlg3 = ui.WritingDialog(None, loader, store, {}, settings, grader=grader)
+assert dlg3.editor.toPlainText() == "unsaved text"  # restored
+dlg3.close()
+
+# --- settings dialog: connection tab
+sd = ui.AiSettingsDialog(None, settings, tester=lambda k: {"used": 3, "limit": 50, "remaining": 47})
+assert [sd.tabs.tabText(i) for i in range(3)] == ["Kết nối", "Tùy chỉnh chấm bài", "Prompt nâng cao"]
+assert sd.key.text() == "sk-test"
+from aqt.qt import QLineEdit  # noqa: E402
+
+assert sd.key.echoMode() == QLineEdit.EchoMode.Password  # hidden by default
+assert sd.template.toPlainText() == prompting.default_template()  # default shown when nothing custom
+sd.btn_test.click()
+wait_until(lambda: sd.btn_test.isEnabled())
+assert "47/50" in sd.test_result.text(), sd.test_result.text()
+
+# --- prompt tab: variable buttons insert at the cursor, warnings, preview
+sd.template.setPlainText("Hello ")
+cursor = sd.template.textCursor()
+cursor.movePosition(cursor.MoveOperation.End)
+sd.template.setTextCursor(cursor)
+sd.var_buttons["vocabs"].click()
+sd.var_buttons["topic"].click()
+assert sd.template.toPlainText() == "Hello <vocabs><topic>"
+assert "Thiếu <essay>" in sd.warnings.text()
+sd.var_buttons["essay"].click()
+sd.var_buttons["rules"].click()
+assert sd.warnings.text() == ""
+assert set(sd.var_buttons) == set(prompting.VARIABLES)
+msgs = sd.preview_messages()  # sample data because no preview provider was given
+assert msgs[1]["content"].startswith("Hello ") and "give sb up" in msgs[1]["content"]
+assert not prompting.VAR_RE.findall(msgs[1]["content"])
+sd.btn_reset.click()
+assert sd.template.toPlainText() == prompting.default_template()
+
+# --- options tab: widgets <-> profile, presets
+assert sd.fields["scoring"].currentData() == "none"
+sd.fields["scoring"].setCurrentIndex(sd.fields["scoring"].findData("criteria"))
+sd.fields["max_errors"].setCurrentIndex(sd.fields["max_errors"].findData(0))
+sd.fields["sections"]["rewrite"].setChecked(False)
+sd.fields["extra"].setPlainText("soi kỹ mạo từ")
+sd.fields["level"].setCurrentText("C1")
+sd.fields["exam"].setCurrentText("IELTS")
+profile, level, exam = sd.collect()
+assert profile["scoring"] == "criteria" and profile["max_errors"] == 0 and profile["sections"]["rewrite"] is False
+assert (level, exam) == ("C1", "IELTS")
+rules = sd.preview_messages()[1]["content"]
+assert "Lexical Resource" in rules and "soi kỹ mạo từ" in rules and "tất cả các lỗi" in rules
+
+assert not sd.btn_p_delete.isEnabled()  # built-ins are read-only
+sd._preset_save_new("Của tôi")
+assert sd.preset_combo.currentText() == "Của tôi (của bạn)" and sd.btn_p_delete.isEnabled()
+assert settings.load()["user_presets"]["Của tôi"]["exam"] == "IELTS"
+sd.fields["exam"].setCurrentText("TOEIC")
+sd._preset_update()
+assert settings.load()["user_presets"]["Của tôi"]["exam"] == "TOEIC"
+sd._preset_rename("Tên mới")
+assert list(settings.load()["user_presets"]) == ["Tên mới"]
+sd._preset_delete(confirmed=True)
+assert settings.load()["user_presets"] == {} and sd.preset_combo.currentText() == "Luyện hằng ngày"
+assert sd.fields["scoring"].currentData() == "none"  # fell back to the default preset's values
+
+# customised options are labelled as such instead of naming a style that doesn't apply
+settings.update(level="C1")
+custom_dialog = ui.AiSettingsDialog(None, settings)
+assert custom_dialog.preset_combo.currentText() == CUSTOM and not custom_dialog.btn_p_delete.isEnabled()
+assert custom_dialog.fields["level"].currentText() == "C1"
+custom_dialog._load_selected_preset()  # picking "(Custom)" again must not wipe the options
+assert custom_dialog.fields["level"].currentText() == "C1"
+settings.update(level="auto")
+
+# --- save everything
+sd.key.setText("sk-new")
+sd.template.setPlainText("Be strict. <essay>")
+sd.fields["scoring"].setCurrentIndex(sd.fields["scoring"].findData("overall"))
+sd._save()
+saved = settings.load()
+assert saved["api_key"] == "sk-new" and saved["system_prompt"] == "Be strict. <essay>"
+assert saved["profile"]["scoring"] == "overall" and saved["preset"] == ""
+
+# the writing window reflects the saved settings and sends them to the grader
+dlg._sync_style_bar()
+assert dlg.preset_box.currentText() == CUSTOM
+dlg.editor.setPlainText("An essay.")
+calls.clear()
+dlg._grade()
+wait_until(lambda: not dlg.grading)
+assert calls and calls[0][0] == "sk-new"
+
+bad = ui.AiSettingsDialog(None, settings, tester=lambda k: (_ for _ in ()).throw(ai.AiError("auth", "Key sai")))
+bad.btn_test.click()
+wait_until(lambda: bad.btn_test.isEnabled())
+assert "Key sai" in bad.test_result.text()
+bad.btn_clear.click()
+bad._save()
+assert settings.load()["api_key"] == "" and not settings.has_key()
+assert settings.load()["profile"]["scoring"] == "overall"  # other settings survive deleting the key
+
+# =====================================================================================================
+# English pass: fresh profile, English interface. Every piece of text a user can see must be English.
+# =====================================================================================================
+import re  # noqa: E402
+
+from aqt.qt import (  # noqa: E402
+    QAbstractButton, QComboBox, QDialog, QLabel, QLineEdit, QPlainTextEdit, QTabWidget, QTableWidget, QTextBrowser, QWidget,
+)
+
+VIET = re.compile("[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", re.I)
+
+
+def visible_texts(root, skip=()):
+    """Every UI string of a window: labels, buttons, tooltips, placeholders, tabs, combo entries, headers."""
+    out = [root.windowTitle()]
+    for w in [root, *root.findChildren(QWidget)]:
+        if any(w is s for s in skip):
+            continue
+        out.append(w.toolTip())
+        if isinstance(w, (QLabel, QAbstractButton)):
+            out.append(w.text())
+        if isinstance(w, (QLineEdit, QPlainTextEdit, QTextBrowser)):
+            out.append(w.placeholderText())
+        if isinstance(w, QComboBox):
+            out += [w.itemText(i) for i in range(w.count())]
+        if isinstance(w, QTabWidget):
+            out += [w.tabText(i) for i in range(w.count())]
+        if isinstance(w, QTableWidget):
+            out += [w.horizontalHeaderItem(i).text() for i in range(w.columnCount()) if w.horizontalHeaderItem(i)]
+    return [x for x in out if x]
+
+
+def assert_english(name, root, skip=()):
+    bad = [x for x in visible_texts(root, skip) if VIET.search(x)]
+    assert not bad, f"{name} still shows non-English text: {bad[:3]}"
+
+
+i18n.set_language("en")
+tmp_en = tempfile.TemporaryDirectory()
+store_en = core.Store(os.path.join(tmp_en.name, "user_files", "data.json"))
+settings_en = ai.AiSettings(os.path.join(tmp_en.name, "user_files", "ai_settings.json"))
+loads = []
+
+
+def loader_en(mode):
+    loads.append(mode)
+    return [core.make_item(1, "Deck", "analyze", "to examine"), core.make_item(2, "Deck", "adopt", "take up")]
+
+
+NOTETYPES = {"Sentence Vocab": ["Sentence", "Word", "Definition"], "Basic": ["Front", "Back"]}
+en = ui.WritingDialog(None, loader_en, store_en, {}, settings_en, grader=grader, suggester=suggester, notetypes=lambda: NOTETYPES)
+assert loads == ["reviewed"]
+assert en.windowTitle() == "Writing Practice"
+assert en.preset_box.currentText() == "Daily practice"
+assert (en.level_box.currentText(), en.exam_box.currentText()) == ("Auto-detect", "No exam")
+assert settings_en.load()["profile"]["language"] == "en"  # new English users get English feedback by default
+assert en.progress.text() == "Used 0/2 words  ·  0 words", en.progress.text()
+assert en.btn_ai.text() == "AI feedback" and en.btn_copy.text() == "Copy prompt" and en.btn_topic.text() == "Suggest topic"
+assert [en.mode.itemText(i) for i in range(2)] == ["Reviewed today", "New cards today"]
+assert en.deck.itemText(0) == "(All decks)"
+assert_english("main window", en)
+
+en.editor.setPlainText("I adopted a plan.")
+en._on_text_settled()
+assert en.progress.text() == "Used 1/2 words  ·  4 words", en.progress.text()
+
+# the AI settings dialog: 4 tabs (Cards appears because note types are known)
+sde = ui.AiSettingsDialog(None, settings_en, notetypes=lambda: NOTETYPES)
+assert [sde.tabs.tabText(i) for i in range(4)] == ["Connection", "Grading options", "Advanced prompt", "Cards"]
+assert sde.template.toPlainText() == prompting.default_template() and not VIET.search(sde.template.toPlainText())
+assert sde.preset_combo.currentText() == "Daily practice"
+assert_english("settings dialog", sde, skip=[sde.language])
+assert [sde.language.itemText(i) for i in range(3)] == ["Auto (follow Anki)", "English", "Tiếng Việt"]  # own-language names
+assert not VIET.search(" ".join(m["content"] for m in sde.preview_messages()))  # even the preview is English
+sde._preset_save_new("My style")
+assert sde.preset_combo.currentText() == "My style (yours)"
+for name in ("daily", "Daily practice", "Luyện hằng ngày"):
+    assert prompting.is_reserved_name(name)
+
+# Cards tab: choose the word/meaning fields per note type
+assert set(sde.card_boxes) == set(NOTETYPES)
+word_box, meaning_box = sde.card_boxes["Sentence Vocab"]
+assert word_box.currentData() is None and word_box.itemText(0) == "Default (first two fields)"
+word_box.setCurrentIndex(word_box.findData("Word"))
+meaning_box.setCurrentIndex(meaning_box.findData("Definition"))
+sde.card_boxes["Basic"][0].setCurrentIndex(sde.card_boxes["Basic"][0].findData("Front"))  # half-chosen: ignored
+assert sde.collect_field_map() == {"Sentence Vocab": ["Word", "Definition"]}
+sde.language.setCurrentIndex(sde.language.findData("vi"))
+sde._save()
+saved = settings_en.load()
+assert saved["field_map"] == {"Sentence Vocab": ["Word", "Definition"]} and saved["ui_language"] == "vi"
+sde2 = ui.AiSettingsDialog(None, settings_en, notetypes=lambda: NOTETYPES)  # reopening restores the choices
+assert sde2.card_boxes["Sentence Vocab"][0].currentData() == "Word" and sde2.language.currentData() == "vi"
+settings_en.update(ui_language="auto")
+
+# choosing different fields makes the main window re-read the cards
+real_dialog = ui.AiSettingsDialog
+
+
+class StubSettings:
+    def __init__(self, *a, **k):
+        pass
+
+    def exec(self):
+        settings_en.update(field_map={"Sentence Vocab": ["Sentence", "Word"]})
+        return QDialog.DialogCode.Accepted
+
+
+ui.AiSettingsDialog = StubSettings
+loads.clear()
+en._open_settings()
+ui.AiSettingsDialog = real_dialog
+assert loads == ["reviewed"], loads
+
+# topic dialog, history (with AI feedback and a score) and prompt preview, all in English
+topic_state = {"key": None, "hint": "", "topics": [dict(t_) for t_ in TOPICS], "seen": [], "model": "fake/model:free"}
+tde = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "", avoid), topic_state)
+assert "Words to use: analyze, give sb/sth up" in tde.listing.item(0).text() and tde.source.text() == "Suggested by fake/model:free"
+assert_english("topic dialog", tde)
+tde.listing.setCurrentRow(0)
+fb_en = ai.normalize_feedback({"band": {"overall": "6.5", "criteria": [{"name": "Lexical Resource", "score": "7"}]},
+                               "overall": "Good.", "vocab": [{"word": "adopt", "verdict": "inaccurate", "note": "n"}],
+                               "grammar": [{"original": "I has", "fix": "I have", "why": "agreement"}], "rewrite": "Better.",
+                               "suggestions": [{"word": "analyze", "example": "I analyze."}]})
+fb_en["model"] = "fake/model:free"
+store_en.add_entry("2026-11-22", "", "I adopted a plan.", ["adopt"], 2, fb_en)
+he = ui.HistoryDialog(None, store_en)
+shown = he.view.toPlainText()
+assert he.windowTitle() == "Past writings" and he.listing.item(0).text().endswith("(no topic)")
+for fragment in ("Words used: 1/2", "AI feedback", "Estimated score: 6.5", "Vocabulary", "inaccurate", "Grammar", "Rewrite", "Try using", "Graded by fake/model:free"):
+    assert fragment in shown, (fragment, shown)
+assert_english("history dialog", he)
+assert_english("preview dialog", ui.PreviewDialog(None, sde.preview_messages()))
+
+# English errors reach the user in English
+settings_en.update(api_key="sk-en")
+en.editor.setPlainText("RAISE quota")
+en._on_graded(None, ai.AiError("quota", i18n.t("err.quota")))
+assert "free requests" in en.feedback_view.toPlainText() and not VIET.search(en.feedback_view.toPlainText())
+en._on_graded(None, ValueError("boom"))
+assert "unexpected" in en.feedback_view.toPlainText() and "boom" not in en.feedback_view.toPlainText()  # internals stay hidden
+td_err = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "BOOM", avoid),
+                        {"key": None, "hint": "", "topics": [], "seen": [], "model": ""})
+wait_until(lambda: not td_err.loading)
+assert td_err.status.text().startswith("✗ ") and not VIET.search(td_err.status.text())
+
+# the Vietnamese interface keeps working after the English pass (switching is global and reversible)
+i18n.set_language("vi")
+vi_again = ui.WritingDialog(None, loader_en, core.Store(os.path.join(tmp_en.name, "v", "d.json")), {}, settings_en, grader=grader)
+assert vi_again.btn_ai.text() == "AI chấm bài"
+assert vi_again.preset_box.findText("Luyện hằng ngày") >= 0 and vi_again.preset_box.findText("Daily practice") < 0
+assert vi_again.preset_box.currentText() == "My style"  # the user's own style with identical options was the active one
+assert vi_again.progress.text() == "Đã dùng 0/2 từ  ·  0 chữ", vi_again.progress.text()
+
+print("UI SMOKE OK")

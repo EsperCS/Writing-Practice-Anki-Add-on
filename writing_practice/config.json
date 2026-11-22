@@ -1,0 +1,7 @@
+{
+  "prompt_on_exit": true,
+  "min_cards": 5,
+  "prompt_cooldown_minutes": 30,
+  "max_meaning_chars": 90,
+  "field_map": {}
+}
