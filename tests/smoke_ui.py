@@ -227,7 +227,6 @@ assert "Bài rất ổn." in dlg.feedback_view.toPlainText() and "fake/model:fre
 assert dlg.btn_ai.isEnabled() and dlg.btn_ai.text() == "Chấm lại"
 
 # --- save carries the feedback; saving again updates instead of duplicating
-dlg.topic.setText("study habits")
 dlg._save_entry()
 assert len(store.entries()) == 1 and store.entries()[0]["feedback"]["overall"] == "Bài rất ổn."
 assert store.entries()[0]["used"] == ["analyze", "give sb/sth up"]
@@ -235,6 +234,7 @@ assert store.get_draft(ui.today()) == {}
 dlg.editor.setPlainText("Yesterday I analyzed my notes.")
 dlg._save_entry()
 assert len(store.entries()) == 1 and "Yesterday" in store.entries()[0]["text"]
+assert store.entries()[0]["feedback"] is None
 
 # --- AI error is shown, not raised; key problems reopen settings
 dlg.editor.setPlainText("RAISE quota")
@@ -244,6 +244,9 @@ assert "hết lượt" in dlg.feedback_view.toPlainText()
 assert dlg.feedback["overall"] == "Bài rất ổn."  # a failed re-grade keeps the previous feedback
 
 # --- history shows text + AI feedback
+dlg.editor.setPlainText("Yesterday I analyzed my notes.")
+dlg._grade()
+wait_until(lambda: not dlg.grading)
 hist = ui.HistoryDialog(None, store)
 shown = hist.view.toPlainText()
 assert hist.listing.count() == 1 and "Yesterday" in shown and "Nhận xét của AI" in shown and "Bài rất ổn." in shown
@@ -564,7 +567,7 @@ assert exam_dialog.exam_box.currentText() == prompting.exam_label("none")
 exam_dialog._on_preset_picked(exam_dialog.preset_box.findData("daily"))
 exam_dialog.language_box.setCurrentIndex(exam_dialog.language_box.findData("en"))
 assert exam_dialog.exam_box.currentText() == "IELTS"
-assert settings_en.load()["profile"]["scoring"] == "criteria"
+assert settings_en.load()["profile"]["scoring"] == "none"
 exam_dialog.editor.setPlainText("already saved English text")
 exam_dialog._save_entry()
 exam_dialog._load_history_entry({"id": 999, "language": "ja", "topic": "trip", "text": "学校"})
@@ -601,8 +604,8 @@ integration_dialog = ui.AiSettingsDialog(None, integration_settings, preview_dat
 assert "<language>" in integration_dialog.template.toPlainText()
 assert not integration_dialog.fields["exam"].isEnabled()
 assert integration_dialog.fields["exam"].currentText() == prompting.exam_label("none")
-assert not integration_dialog.fields["scoring"].isEnabled()
-assert integration_dialog.fields["scoring"].currentData() == "none"
+assert integration_dialog.fields["scoring"].isEnabled()
+assert integration_dialog.fields["scoring"].currentData() == "criteria"
 assert prompting.language_name("ja") in integration_dialog.preview_messages()[1]["content"]
 assert prompting.language_name("ja") in integration.copy_text()
 integration._grade()
@@ -617,5 +620,75 @@ assert len(payloads) == 2
 assert "bản viết lại và ví dụ phải bằng tiếng Nhật" in payloads[0]["messages"][1]["content"]
 assert prompting.language_name("ja") in payloads[1]["messages"][1]["content"]
 assert "IELTS" not in str(payloads)
+
+# Task 4: stale feedback, language-aware settings, topics, preview, and immediate save.
+import threading
+
+task_settings = ai.AiSettings(os.path.join(tmp_en.name, "task4", "settings.json"))
+task_settings.update(api_key="fake")
+task_store = core.Store(os.path.join(tmp_en.name, "task4", "data.json"))
+started, release = threading.Event(), threading.Event()
+
+
+def held_grader(_settings, _topic, _text, _items):
+    started.set()
+    assert release.wait(5)
+    return {"overall": "stale result"}
+
+
+task = ui.WritingDialog(None, loader_en, task_store, {}, task_settings, grader=held_grader, suggester=suggester)
+task._on_preset_picked(task.preset_box.findData("ielts"))
+task.editor.setPlainText("I analyze.")
+task.topic.setText("Topic")
+task.targets = {1}
+task.language_box.setCurrentIndex(task.language_box.findData("cs"))
+assert task.editor.toPlainText() == "I analyze." and task.topic.text() == "Topic" and not task.targets
+assert not task.exam_box.isEnabled() and task.preset_box.findData("ielts") == -1
+assert task_settings.load()["exam"] == "IELTS" and task_settings.load()["preset"] == "ielts"
+cs_settings = ui.AiSettingsDialog(None, task_settings, preview_data=task._preview_data)
+assert cs_settings.preset_combo.findData("ielts") == -1 and cs_settings.fields["scoring"].isEnabled()
+task._on_preset_picked(task.preset_box.findData("daily"))
+task.language_box.setCurrentIndex(task.language_box.findData("en"))
+assert task_settings.load()["exam"] == "IELTS"
+task.language_box.setCurrentIndex(task.language_box.findData("cs"))
+task.editor.clear()
+assert i18n.t("sample.essay_cs") in cs_settings.preview_messages()[1]["content"]
+task.editor.setPlainText("I analyze.")
+task._save_entry()
+assert task_store.entries()[0]["used"] == ["analyze"]
+task._grade()
+assert started.wait(5)
+task.editor.setPlainText("I adopt.")
+release.set()
+wait_until(lambda: not task.grading)
+assert "stale result" not in task.feedback_view.toPlainText()
+assert task_store.entries()[0].get("feedback") is None
+task._on_graded({"overall": "new text result"}, None, submission=task._submission())
+assert task_store.entries()[0].get("feedback") is None
+task.feedback = {"overall": "old"}
+task.feedback_for = ("I analyze.", "Topic", "cs")
+task._save_entry()
+assert task_store.entries()[0]["feedback"] is None and task_store.entries()[0]["used"] == ["adopt"]
+task._load_history_entry(task_store.entries()[0])
+old_revision = task._language_revision
+same_submission = task._submission()
+task._load_history_entry(task_store.entries()[0])
+task._on_graded({"overall": "old history result"}, None, old_revision, same_submission)
+assert task.feedback is None and "old history result" not in task.feedback_view.toPlainText()
+
+ui.TopicDialog = FakeTopicDialog
+try:
+    task.topic.setText("")
+    topic_calls.clear()
+    task._suggest_topic()
+    count = len(topic_calls)
+    task_settings.update(profile={**task_settings.load()["profile"], "language": "both"})
+    task._suggest_topic()
+    assert len(topic_calls) == count + 1
+    task.language_box.setCurrentIndex(task.language_box.findData("en"))
+    task._suggest_topic()
+    assert len(topic_calls) == count + 2
+finally:
+    ui.TopicDialog = RealTopicDialog
 
 print("UI SMOKE OK")

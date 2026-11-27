@@ -37,6 +37,8 @@ class Catalog(unittest.TestCase):
 
     def test_english_strings_contain_no_vietnamese(self):
         for key, (en, _vi) in STRINGS.items():
+            if key in ("sample.topic_cs", "sample.essay_cs"):
+                continue  # Czech samples intentionally contain non-English characters.
             self.assertIsNone(VIETNAMESE.search(en), f"{key}: {en[:60]}")
 
     def test_vietnamese_strings_are_really_translated_where_expected(self):

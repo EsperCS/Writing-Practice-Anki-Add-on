@@ -113,6 +113,13 @@ STRINGS: dict[str, tuple[str, str]] = {
     ),
     # sample data for the prompt preview when nothing has been written
     "sample.topic": ("My last weekend", "My last weekend"),
+    "sample.topic_cs": ("Můj minulý víkend", "Můj minulý víkend"),
+    "sample.essay_cs": (
+        "Minulý týden jsem byl v Praze s moje kamarádi. Navštívili jsme staré město a jedli dobré jídlo. "
+        "Počasí bylo krásné, ale večer začalo pršet. Rád bych se tam vrátil, protože město má zajímavou historii.",
+        "Minulý týden jsem byl v Praze s moje kamarádi. Navštívili jsme staré město a jedli dobré jídlo. "
+        "Počasí bylo krásné, ale večer začalo pršet. Rád bych se tam vrátil, protože město má zajímavou historii.",
+    ),
     "sample.essay": (
         "Last weekend I analyzed my study habits and decided to give up late-night snacks.",
         "Last weekend I analyzed my study habits and decided to give up late-night snacks.",

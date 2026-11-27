@@ -266,7 +266,6 @@ class AiSettingsDialog(QDialog):
         form = QFormLayout()
         for key in prompting.OPTIONS:
             form.addRow(t(f"opt.{key}"), self._option_combo(key))
-        self.fields["scoring"].setEnabled(self.cur["writing_language"] == "en")
         self.fields["suggestions"] = QSpinBox()
         self.fields["suggestions"].setRange(0, 5)
         form.addRow(t("st.suggestions"), self.fields["suggestions"])
@@ -304,8 +303,6 @@ class AiSettingsDialog(QDialog):
 
     def _apply_values(self, profile: dict, level: str, exam: str) -> None:
         p = prompting.clean_profile(profile)
-        if self.cur["writing_language"] != "en":
-            p["scoring"] = "none"
         for key in prompting.OPTIONS:
             box = self.fields[key]
             box.setCurrentIndex(max(box.findData(p[key]), 0))
@@ -319,8 +316,6 @@ class AiSettingsDialog(QDialog):
 
     def collect(self) -> tuple[dict, str, str]:
         p = {key: self.fields[key].currentData() for key in prompting.OPTIONS}
-        if self.cur["writing_language"] != "en":
-            p["scoring"] = self.cur["profile"]["scoring"]
         p["suggestions"] = self.fields["suggestions"].value()
         p["sections"] = {k: cb.isChecked() for k, cb in self.fields["sections"].items()}
         p["extra"] = self.fields["extra"].toPlainText()
@@ -333,8 +328,12 @@ class AiSettingsDialog(QDialog):
     def _fill_presets(self, select: str) -> None:
         self.preset_combo.clear()
         for key in prompting.all_presets(self.user_presets):
+            if key == "ielts" and self.cur["writing_language"] != "en":
+                continue
             label = prompting.preset_label(key) if key in prompting.BUILTIN_IDS else t("st.mine", name=key)
             self.preset_combo.addItem(label, key)
+        if select == "ielts" and self.cur["writing_language"] != "en":
+            select = ""
         if not select:  # the saved options match no style: say so instead of naming a style that doesn't apply
             self.preset_combo.addItem(t("main.custom_preset"), "")
         self.preset_combo.setCurrentIndex(max(self.preset_combo.findData(select), 0))
@@ -472,7 +471,8 @@ class AiSettingsDialog(QDialog):
         if self.preview_data is not None:
             topic, essay, items = self.preview_data()
         else:
-            topic, essay = t("sample.topic"), t("sample.essay")
+            suffix = "_cs" if settings["writing_language"] == "cs" else ""
+            topic, essay = t("sample.topic" + suffix), t("sample.essay" + suffix)
             items = [core.make_item(1, "", "analyze", "analysis"), core.make_item(2, "", "give sb up", "stop")]
         return ai.build_messages(settings, topic, essay, items)
 
@@ -654,6 +654,7 @@ class WritingDialog(QDialog):
         self.dirty = False
         self.entry_id: int | None = None
         self.feedback: dict | None = None
+        self.feedback_for = None
         self.grading = False
         self._language_revision = 0
         self._grading_language = None
@@ -817,10 +818,13 @@ class WritingDialog(QDialog):
             w.blockSignals(True)
         self.preset_box.clear()
         for key in prompting.all_presets(s["user_presets"]):
+            if key == "ielts" and self.language_box.currentData() != "en":
+                continue
             self.preset_box.addItem(prompting.preset_label(key), key)
-        if not s["preset"]:
+        selected = s["preset"] if self.preset_box.findData(s["preset"]) >= 0 else ""
+        if not selected:
             self.preset_box.addItem(t("main.custom_preset"), "")
-        self.preset_box.setCurrentIndex(max(self.preset_box.findData(s["preset"]), 0))
+        self.preset_box.setCurrentIndex(max(self.preset_box.findData(selected), 0))
         self.level_box.setCurrentText(prompting.level_label(s["level"]))
         exam = s["exam"] if self.language_box.currentData() == "en" else prompting.EXAM_NONE
         self.exam_box.setCurrentText(prompting.exam_label(exam))
@@ -836,6 +840,7 @@ class WritingDialog(QDialog):
         self._applied_topic = ""
         self.targets.clear()
         self.feedback = None
+        self.feedback_for = None
         self.feedback_view.clear()
         self._sync_style_bar()
         self.used = core.used_items(self.visible, self.editor.toPlainText(), language)
@@ -851,8 +856,6 @@ class WritingDialog(QDialog):
         preset = prompting.all_presets(settings["user_presets"]).get(key)
         if preset:
             profile = dict(preset["profile"])
-            if self.language_box.currentData() != "en":
-                profile["scoring"] = settings["profile"]["scoring"]
             self.ai_settings.update(
                 profile=profile, level=preset["level"],
                 exam=preset["exam"] if self.language_box.currentData() == "en" else settings["exam"], preset=key
@@ -944,7 +947,10 @@ class WritingDialog(QDialog):
 
     # ------------------------------------------------------------- AI
     def _preview_data(self):
-        return self.topic.text(), self.editor.toPlainText().strip() or t("sample.essay"), list(self.visible)
+        essay = self.editor.toPlainText().strip()
+        if not essay and self.language_box.currentData() == "cs":
+            return self.topic.text() or t("sample.topic_cs"), t("sample.essay_cs"), list(self.visible)
+        return self.topic.text(), essay or t("sample.essay"), list(self.visible)
 
     def _open_settings(self) -> bool:
         before = self.ai_settings.load()["field_map"]
@@ -968,8 +974,9 @@ class WritingDialog(QDialog):
         if hint and hint == self._applied_topic:  # text came from a suggestion: keep the user's original hint
             hint = self._topic_state.get("hint", "")
         recent = [e["topic"] for e in self.store.entries() if e.get("topic")][:10]
-        key = (tuple(i.nid for i in items), settings["level"], settings["exam"], settings["model"],
-               settings["writing_language"], hint)
+        key = (tuple(i.nid for i in items), settings["level"],
+               prompting.effective_exam(settings["exam"], settings["writing_language"]), settings["model"],
+               settings["writing_language"], settings["profile"]["language"], hint)
         if self._topic_state.get("key") != key:  # words, level, exam, model or hint changed: start over
             self._topic_state = {"key": key, "hint": hint, "topics": [], "seen": [], "model": ""}
         fetch = lambda avoid: self.suggester(settings, items, hint, recent + avoid)  # noqa: E731
@@ -997,6 +1004,9 @@ class WritingDialog(QDialog):
         self.btn_copy.setText(t("main.copied"))
         QTimer.singleShot(2000, lambda: self.btn_copy.setText(t("main.copy")))
 
+    def _submission(self) -> tuple[str, str, str]:
+        return self.editor.toPlainText().strip(), self.topic.text().strip(), self.language_box.currentData()
+
     def _grade(self) -> None:
         if self.grading:
             return
@@ -1008,7 +1018,9 @@ class WritingDialog(QDialog):
             if not self._open_settings() or not self.ai_settings.has_key():
                 return
         settings = self.ai_settings.load()
-        topic, items = self.topic.text(), list(self.visible)
+        submission = self._submission()
+        text, topic, _language = submission
+        items = list(self.visible)
         self.grading = True
         self.btn_ai.setEnabled(False)
         self.btn_ai.setText(t("main.ai_busy"))
@@ -1016,16 +1028,19 @@ class WritingDialog(QDialog):
         self._grading_language = settings["writing_language"]
         revision = self._language_revision
         self._worker = run_async(self, lambda: self.grader(settings, topic, text, items),
-                                 lambda fb, err: self._on_graded(fb, err, revision))
+                                 lambda fb, err: self._on_graded(fb, err, revision, submission))
 
-    def _on_graded(self, fb, err, revision=None) -> None:
+    def _on_graded(self, fb, err, revision=None, submission=None) -> None:
         self.grading = False
         self.btn_ai.setEnabled(True)
         self.btn_ai.setText(t("main.ai_again"))
         stale = (revision is not None and revision != self._language_revision) or (
-            self._grading_language is not None and self._grading_language != self.language_box.currentData())
+            self._grading_language is not None and self._grading_language != self.language_box.currentData()) or (
+            submission is not None and submission != self._submission())
         self._grading_language = None
         if stale:
+            if submission is not None and self.feedback_view.toPlainText() == t("main.grading"):
+                self.feedback_view.clear()
             return
         if err is not None:
             self.feedback_view.setHtml(f"<p style='color:#f85149'>✗ {html.escape(friendly(err))}</p>")
@@ -1033,9 +1048,13 @@ class WritingDialog(QDialog):
                 self._open_settings()
             return
         self.feedback = fb
+        self.feedback_for = submission if submission is not None else self._submission()
         self.feedback_view.setHtml(ai.render_feedback_html(fb))
         if self.entry_id is not None:  # already saved: keep the saved entry's feedback in sync
-            self.store.update_entry(self.entry_id, feedback=fb)
+            entry = next((e for e in self.store.entries() if e["id"] == self.entry_id), None)
+            if entry and (entry.get("text", "").strip(), entry.get("topic", "").strip(),
+                          core.writing_language(entry.get("language"))) == self.feedback_for:
+                self.store.update_entry(self.entry_id, feedback=fb)
 
     # ------------------------------------------------------------- actions
     def _save_entry(self) -> None:
@@ -1043,14 +1062,16 @@ class WritingDialog(QDialog):
         if not text:
             QMessageBox.information(self, t("main.title_save"), t("main.nothing_to_save"))
             return
+        self.used = core.used_items(self.visible, text, self.language_box.currentData())
         used_words = [i.front for i in self.visible if i.nid in self.used]
         topic = self.topic.text().strip()
+        feedback = self.feedback if self.feedback_for == self._submission() else None
         updated = self.entry_id is not None and self.store.update_entry(
-            self.entry_id, topic=topic, text=text, used=used_words, total=len(self.visible), feedback=self.feedback,
+            self.entry_id, topic=topic, text=text, used=used_words, total=len(self.visible), feedback=feedback,
             language=self.language_box.currentData()
         )
         if not updated:
-            entry = self.store.add_entry(today(), topic, text, used_words, len(self.visible), self.feedback,
+            entry = self.store.add_entry(today(), topic, text, used_words, len(self.visible), feedback,
                                          language=self.language_box.currentData())
             self.entry_id = entry["id"]
         self.store.clear_draft()
@@ -1077,6 +1098,7 @@ class WritingDialog(QDialog):
         self.editor.setPlainText(entry.get("text", ""))
         self.entry_id = entry.get("id")
         self.feedback = entry.get("feedback")
+        self.feedback_for = self._submission() if self.feedback else None
         self.feedback_view.setHtml(ai.render_feedback_html(self.feedback) if self.feedback else "")
         self._topic_state = {}
         self._applied_topic = ""
