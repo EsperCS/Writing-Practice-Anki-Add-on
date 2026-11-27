@@ -603,8 +603,8 @@ assert not integration_dialog.fields["exam"].isEnabled()
 assert integration_dialog.fields["exam"].currentText() == prompting.exam_label("none")
 assert not integration_dialog.fields["scoring"].isEnabled()
 assert integration_dialog.fields["scoring"].currentData() == "none"
-assert i18n.t("language.ja") in integration_dialog.preview_messages()[1]["content"]
-assert i18n.t("language.ja") in integration.copy_text()
+assert prompting.language_name("ja") in integration_dialog.preview_messages()[1]["content"]
+assert prompting.language_name("ja") in integration.copy_text()
 integration._grade()
 wait_until(lambda: not integration.grading)
 assert integration.feedback and integration.feedback["overall"] == "ok"
@@ -614,8 +614,8 @@ try:
 finally:
     ui.TopicDialog = RealTopicDialog
 assert len(payloads) == 2
-assert "bản viết lại và ví dụ phải bằng Tiếng Nhật" in payloads[0]["messages"][1]["content"]
-assert i18n.t("language.ja") in payloads[1]["messages"][1]["content"]
+assert "bản viết lại và ví dụ phải bằng tiếng Nhật" in payloads[0]["messages"][1]["content"]
+assert prompting.language_name("ja") in payloads[1]["messages"][1]["content"]
 assert "IELTS" not in str(payloads)
 
 print("UI SMOKE OK")

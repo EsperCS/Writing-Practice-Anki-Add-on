@@ -87,13 +87,21 @@ def exam_info(exam: str) -> ExamInfo:
     return ExamInfo(t("p.exam.generic_scale"), generic)
 
 
+def language_name(code: str) -> str:
+    """Language name for use inside a prompt sentence (Vietnamese: "tiếng Séc", not "Tiếng Séc")."""
+    from .i18n import lang
+
+    name = t(f"language.{code}")
+    return name[:1].lower() + name[1:] if lang() == "vi" else name
+
+
 def effective_exam(exam: str, language: str) -> str:
     return exam if language == "en" else EXAM_NONE
 
 
 def exam_phrase(exam: str, language: str = "en") -> str:
     e = exam_code(exam)
-    return t("p.exam_none", language=t(f"language.{language}")) if e == EXAM_NONE else e
+    return t("p.exam_none", language=language_name(language)) if e == EXAM_NONE else e
 
 
 def level_phrase(level: str) -> str:
@@ -250,7 +258,7 @@ def active_suggestions(p: dict) -> int:
 def rules_text(profile: dict, exam: str, level: str, language: str = "en") -> str:
     p = clean_profile(profile)
     language = language if language in LANGUAGE_NAMES else "en"
-    name = t(f"language.{language}")
+    name = language_name(language)
     info = exam_info(effective_exam(exam, language))
     out: list[str] = []
     if p["scoring"] == "none":
@@ -404,7 +412,7 @@ def compose_messages(settings: dict, topic: str, essay: str, items, shorten) -> 
     exam, level = settings.get("exam", ""), settings.get("level", "")
     language_code = settings.get("writing_language", "en")
     language_code = language_code if language_code in LANGUAGE_NAMES else "en"
-    language = t(f"language.{language_code}")
+    language = language_name(language_code)
     custom = (settings.get("system_prompt") or "").strip()
     template = default_template() if not custom or is_default_template(custom) else custom
     exam = effective_exam(exam, language_code)
@@ -455,7 +463,7 @@ def compose_topic_messages(settings: dict, items, hint: str, avoid: list[str], s
     exam, level = settings.get("exam", ""), settings.get("level", "")
     language_code = settings.get("writing_language", "en")
     language_code = language_code if language_code in LANGUAGE_NAMES else "en"
-    language = t(f"language.{language_code}")
+    language = language_name(language_code)
     exam = effective_exam(exam, language_code)
     body = t(
         "p.topic.body",

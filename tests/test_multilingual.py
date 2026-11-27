@@ -128,8 +128,8 @@ class LanguagePrompts(unittest.TestCase):
             ai.grade(settings, "旅行", "学校に行く", items, post=post)
             ai.suggest_topics(settings, items, post=post)
             grading, topics = (p["messages"] for p in sent)
-            self.assertIn("bản viết lại và ví dụ phải bằng Tiếng Nhật", grading[1]["content"])
-            self.assertIn("Tiếng Nhật", topics[1]["content"])
+            self.assertIn("bản viết lại và ví dụ phải bằng tiếng Nhật", grading[1]["content"])
+            self.assertIn("tiếng Nhật", topics[1]["content"])
             self.assertNotIn("IELTS", str(sent))
             self.assertIn('"band"', grading[0]["content"])
         finally:
