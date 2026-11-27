@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from .i18n import t
 from .strings import STRINGS
 
-LANGUAGE_NAMES = {"en": "English", "it": "Italian", "ja": "Japanese", "fr": "French",
+LANGUAGE_NAMES = {"en": "English", "cs": "Czech", "it": "Italian", "ja": "Japanese", "fr": "French",
                   "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese"}
 
 VARIABLES = ("vocabs", "essay", "topic", "level", "exam", "rules")

@@ -28,6 +28,7 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Prompt có thể chỉ yêu cầu chấm tiếng Anh, nhưng bạn đã chọn một ngôn ngữ viết khác.",
     ),
     "language.en": ("English", "Tiếng Anh"),
+    "language.cs": ("Czech", "Tiếng Séc"),
     "language.it": ("Italian", "Tiếng Ý"),
     "language.ja": ("Japanese", "Tiếng Nhật"),
     "language.fr": ("French", "Tiếng Pháp"),

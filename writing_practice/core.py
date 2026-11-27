@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable
 
-LANGUAGES = ("en", "it", "ja", "fr", "zh", "ko", "ru", "vi")
+LANGUAGES = ("en", "cs", "it", "ja", "fr", "zh", "ko", "ru", "vi")
 
 
 def writing_language(value) -> str:
@@ -156,15 +156,33 @@ def _phrase_in(stems: list[str], tokens: list[str], gap: int = 3) -> bool:
     return False
 
 
+CZECH_SUFFIXES = ("ách", "ami", "ích", "ého", "ému", "ou", "em", "ým", "a", "u", "y", "e", "i")
+
+
+def czech_stem(token: str) -> str:
+    for suffix in CZECH_SUFFIXES:
+        if token.endswith(suffix) and len(token) - len(suffix) >= 4:
+            return token[:-len(suffix)]
+    return token
+
+
 def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> set[int]:
     """Return the nids of items whose headword (or a variant) appears in `text`."""
     if writing_language(language) != "en":
         text = unicodedata.normalize("NFC", text or "").casefold()
+        czech_tokens = re.findall(r"[^\W\d_]+", text) if language == "cs" else []
         result = set()
         for item in items:
             front = unicodedata.normalize("NFC", clean_html(item.front)).casefold()
             parts = [part.strip() for part in re.split(r"\s*[/;,]\s*", _PAREN.sub("", front)) if part.strip()]
             for part in parts:
+                if language == "cs" and re.fullmatch(r"[^\W\d_]+", part):
+                    part_stem = czech_stem(part)
+                    if any(token == part or (len(part_stem) >= 4 and czech_stem(token) == part_stem)
+                           for token in czech_tokens):
+                        result.add(item.nid)
+                        break
+                    continue
                 pattern = re.escape(part).replace(r"\ ", r"\s+")
                 if language not in ("ja", "zh"):
                     pattern = r"(?<!\w)" + pattern + r"(?!\w)"

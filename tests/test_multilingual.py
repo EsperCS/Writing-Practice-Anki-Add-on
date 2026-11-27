@@ -73,6 +73,41 @@ class LanguageMatching(unittest.TestCase):
         self.assertEqual(core.used_items([item], "un météo bizarre", "fr"), set())
 
 
+class CzechMatching(unittest.TestCase):
+    def test_inflected_forms_tick(self):
+        for word, text in (("kniha", "Čtu knihu."), ("hrad", "Byl jsem u hradu."),
+                           ("hrad", "před hradem"), ("kniha", "KNIHY")):
+            with self.subTest(word=word, text=text):
+                self.assertEqual(core.used_items([core.make_item(1, "", word, "")], text, "cs"), {1})
+
+    def test_false_friends_do_not_tick(self):
+        for word, text in (("hrad", "hradba"), ("kniha", "knihovna")):
+            with self.subTest(word=word):
+                self.assertEqual(core.used_items([core.make_item(1, "", word, "")], text, "cs"), set())
+
+    def test_short_words_exact_only(self):
+        item = core.make_item(1, "", "dům", "")
+        self.assertEqual(core.used_items([item], "dům", "cs"), {1})
+        for text in ("domu", "důmy"):
+            self.assertEqual(core.used_items([item], text, "cs"), set())
+
+    def test_diacritics_kept_and_nfc(self):
+        self.assertEqual(core.used_items([core.make_item(1, "", "stát", "")], "sta\u0301tu", "cs"), {1})
+        self.assertEqual(core.used_items([core.make_item(1, "", "stat", "")], "stát", "cs"), set())
+
+    def test_phrase_exact_in_order(self):
+        item = core.make_item(1, "", "mít rád", "")
+        self.assertEqual(core.used_items([item], "chci mít rád hudbu", "cs"), {1})
+        self.assertEqual(core.used_items([item], "rád mít", "cs"), set())
+
+    def test_settings_accept_cs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = ai.AiSettings(os.path.join(tmp, "settings.json"))
+            settings.update(writing_language="cs")
+            self.assertEqual(settings.load()["writing_language"], "cs")
+        self.assertEqual(core.count_words("Čtu knihu.", "cs"), 2)
+
+
 class LanguagePrompts(unittest.TestCase):
     def test_fake_transport_receives_language_consistent_grading_and_topic_requests(self):
         from writing_practice import i18n
