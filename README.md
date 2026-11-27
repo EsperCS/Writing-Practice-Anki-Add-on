@@ -11,14 +11,14 @@ Reviewing a card proves you *recognise* a word. Using it in a sentence is what m
 ## Features
 
 - **Today's words, one click away.** When you leave the review screen (or any time with **Tools → Write with today's words…** / `Ctrl+Alt+W`), you get a table of the notes you reviewed today. Filter by deck, or show only cards you saw for the first time today.
-- **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); the other languages use exact forms.
+- **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); other languages use exact forms, with limited Czech ending matching.
 - **Topic ideas.** Not sure what to write about? **Suggest topic** proposes four topics built around your words, shaped by your level and exam. Choosing one marks 4–6 target words with 🎯.
-- **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* score for IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge, or CEFR.
+- **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* exam score for English or a CEFR score for other languages.
 - **Fully customisable.** Strictness, scoring, level of detail, which parts to show, custom instructions, built-in and personal grading styles, and an editable prompt with variables.
 - **No API key? No problem.** **Copy prompt** copies a ready-to-paste prompt (your words, topic and writing included) for ChatGPT, Gemini, Claude or any other chatbot.
 - **Your history.** Save your writings and read them again, with the AI feedback, under **Past writings**.
 - **Read-only.** It never edits your cards or touches your review schedule.
-- **English and Vietnamese** interface and prompts. It follows Anki's language by default.
+- **Nine writing languages.** Choose English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, or Vietnamese in the writing window. The English/Vietnamese interface and feedback language are independent of your writing language.
 
 ## Install
 
@@ -35,8 +35,8 @@ Or copy the `writing_practice` folder from this repository into your Anki `addon
 1. Study some cards as usual. When you leave the review screen, Anki asks whether you want to practise writing with the words you studied (only if you studied at least 5 notes today, and not again within 30 minutes; both are configurable). You can also open the window from **Tools → Write with today's words…**. Choose the language you are learning in the writing window; filter by deck independently.
 2. Type a topic, or click **Suggest topic**.
 3. Write. The table ticks off the words you use and counts your words.
-4. Click **AI feedback** (needs an API key, see below) or **Copy prompt** (needs nothing).
-5. **Save** keeps the writing and its feedback under **Past writings**. If you close the window without saving, your text is kept as a draft and comes back the next time you open it the same day.
+4. Click **AI feedback** (needs an API key, see below) or **Copy prompt** (needs nothing). If you edit the text while grading, the result is discarded.
+5. **Save** keeps the writing under **Past writings**, with feedback only if it was produced for that exact text, topic and writing language. If you close the window without saving, your text is kept as a draft and comes back the next time you open it the same day.
 
 ![Topic ideas](docs/images/topics.png)
 
@@ -81,7 +81,7 @@ Under **AI settings → Grading options** you can set:
 | Level / exam | A1–C2 or anything you type; IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge, or anything you type |
 | Custom instructions | free text, e.g. *check articles closely*, *address me as a coach*, *reply in Spanish* |
 
-Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach). Adjust the options and **Save as new style…** to keep your own.
+Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach); IELTS exam is hidden outside English. IELTS, TOEIC, TOEFL iBT, VSTEP and Cambridge scoring apply only to English. For other writing languages, scoring can give an estimated CEFR level. Adjust the options and **Save as new style…** to keep your own.
 
 ![Grading options](docs/images/settings-grading.png)
 
@@ -98,8 +98,11 @@ Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach)
 | `<topic>` | your topic |
 | `<level>` / `<exam>` | your level / exam |
 | `<rules>` | everything set in **Grading options** |
+| `<language>` | the selected writing language |
 
 **Preview** shows exactly what will be sent, without using a request. The output format is added by the add-on separately, so any prompt you write still produces results the window can display. Your writing is fenced off as data and the model is told not to follow instructions found inside it.
+
+Custom prompts are never changed automatically. A custom prompt hard-coded for English will not grade other languages; use `<language>` instead, or click **Reset** to restore the default prompt.
 
 ![Advanced prompt](docs/images/settings-prompt.png)
 
@@ -111,12 +114,14 @@ By default the first field of a note is the word and the second is its meaning, 
 
 ## Language
 
-The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**. This is independent of the language you are learning and the language you choose for AI feedback. Built-in English exam scoring applies only when learning English.
+Choose your writing language in the writing window: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, or Vietnamese. The writing, feedback and interface languages are independent. The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**.
 
 ## Limitations
 
-- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. For Italian, Japanese, French, Chinese, Korean, Russian and Vietnamese, matching uses the exact form on the card rather than identifying inflections. Japanese and Chinese matches may occur inside longer words. A tick only means the form appears, not that it was used correctly.
+- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. Other languages match exact Unicode forms without regard to case, rather than identifying inflections. Japanese and Chinese matches may occur inside longer words.
+- Czech also tolerates one common ending (`hrad` → `hradu`, `kniha` → `knihu`), but can tick unrelated words (`park` / `parka`) and misses stem changes (`kniha` → `knize`, `psát` → `píšu`, `dům` → `domu`). A tick only means the word appears, not that it was used correctly.
 - Japanese and Chinese writing progress is measured in non-whitespace characters rather than words.
+- Corrections that do not quote your text are hidden (Unicode and whitespace differences are tolerated). If none can be verified, the feedback shows **No verified corrections**.
 - Free AI models can be slow, unavailable, or wrong. Read the feedback critically.
 - Desktop Anki only.
 
@@ -153,7 +158,7 @@ tests/            unit tests and offscreen UI smoke test
 scripts/          make_screenshots.py
 ```
 
-Translations live in `strings.py` as (English, Vietnamese) pairs. `tests/test_i18n.py` checks that every string exists in both languages with the same placeholders, that no English string contains Vietnamese, and that every key used in the code exists. Adding a third language would need a small change to the pair format in `strings.py` and `i18n.py`; contributions are welcome.
+Interface translations live in `strings.py` as (English, Vietnamese) pairs. `tests/test_i18n.py` checks that every string exists in both languages with the same placeholders, that no English string contains Vietnamese, and that every key used in the code exists. Adding a third interface language would need a small change to the pair format in `strings.py` and `i18n.py`; contributions are welcome.
 
 ## License
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Choose from nine writing languages: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian and Vietnamese. Writing, feedback and English/Vietnamese interface languages are independent.
+- Exam scoring and the IELTS style are English-only; other languages can receive an estimated CEFR score.
+- English uses stemmed word matching; other languages use case-insensitive exact Unicode forms, with limited Czech ending matching. Czech matching can tick unrelated words and miss stem changes; Japanese and Chinese count characters. A tick does not judge correct usage.
+- Corrections not verified against the writing are hidden. Results are discarded if the text changes during grading, and saved feedback must match the submitted text, topic and language.
+- Custom prompts remain unchanged. Use the new `<language>` variable or Reset for prompts hard-coded to English.
+
 ## 1.0.0
 
 First public release.
