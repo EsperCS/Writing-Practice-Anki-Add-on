@@ -41,7 +41,8 @@ class Catalog(unittest.TestCase):
 
     def test_vietnamese_strings_are_really_translated_where_expected(self):
         # these have to differ; a copy-paste would leave Vietnamese users with English text
-        for key in ("main.history", "set.tab_style", "p.template", "p.rules.none", "err.auth", "fb.vocab"):
+        for key in ("main.history", "set.tab_style", "p.template", "p.rules.none", "err.auth", "fb.vocab",
+                    *(f"p.lang.{code}" for code in P.LANGUAGE_NAMES)):
             self.assertNotEqual(STRINGS[key][0], STRINGS[key][1], key)
 
     def test_prompt_variables_survive_translation(self):

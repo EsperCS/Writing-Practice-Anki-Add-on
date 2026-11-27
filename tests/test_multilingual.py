@@ -128,19 +128,17 @@ class LanguagePrompts(unittest.TestCase):
             ai.grade(settings, "旅行", "学校に行く", items, post=post)
             ai.suggest_topics(settings, items, post=post)
             grading, topics = (p["messages"] for p in sent)
-            self.assertIn("rewrite in Japanese", grading[1]["content"])
-            self.assertIn("examples in Japanese", grading[1]["content"])
-            self.assertIn("Japanese", topics[1]["content"])
+            self.assertIn("bản viết lại và ví dụ phải bằng Tiếng Nhật", grading[1]["content"])
+            self.assertIn("Tiếng Nhật", topics[1]["content"])
             self.assertNotIn("IELTS", str(sent))
-            self.assertNotIn('"band"', grading[0]["content"])
+            self.assertIn('"band"', grading[0]["content"])
         finally:
             i18n.set_language(previous)
 
     def test_target_language_is_explicit_for_rewrite_and_examples(self):
         settings = {"writing_language": "ja", "profile": {"language": "en"}}
         message = prompting.compose_messages(settings, "", "学校", [], core.shorten)[1]["content"]
-        self.assertIn("rewrite in Japanese", message)
-        self.assertIn("examples in Japanese", message)
+        self.assertIn("rewrite and examples must be in Japanese", message)
 
     def test_conflicting_custom_prompt_gets_language_warning(self):
         from writing_practice.i18n import t
@@ -157,14 +155,14 @@ class LanguagePrompts(unittest.TestCase):
                 i18n.set_language(interface)
                 for code in prompting.LANGUAGE_NAMES:
                     with self.subTest(interface=interface, language=code):
-                        self.assertTrue(prompting.is_default_template(prompting.default_template(code)))
+                        self.assertTrue(prompting.is_default_template(prompting.default_template()))
         finally:
             i18n.set_language(previous)
 
     def test_custom_template_is_not_mistaken_for_default(self):
         with tempfile.TemporaryDirectory() as tmp:
             settings = ai.AiSettings(os.path.join(tmp, "settings.json"))
-            text = prompting.default_template("ja") + "\nMy own instruction."
+            text = prompting.default_template() + "\nMy own instruction."
             settings.update(system_prompt=text, writing_language="ja")
             settings.update(writing_language="fr")
             self.assertEqual(settings.load()["system_prompt"], text)
@@ -186,7 +184,7 @@ class LanguagePrompts(unittest.TestCase):
         messages = prompting.compose_messages(settings, "旅行", "学校に行く", [], core.shorten)
         self.assertIn("Japanese", messages[1]["content"])
         self.assertNotIn("IELTS", str(messages))
-        self.assertNotIn('"band"', messages[0]["content"])
+        self.assertIn('"band"', messages[0]["content"])
         self.assertNotIn("Not English", messages[1]["content"])
         topics = prompting.compose_topic_messages(settings, [], "", [], core.shorten)
         self.assertIn("Japanese", topics[1]["content"])
@@ -197,7 +195,7 @@ class LanguagePrompts(unittest.TestCase):
         settings = {"writing_language": "fr", "system_prompt": "My custom instructions <essay>"}
         messages = prompting.compose_messages(settings, "sujet", "bonjour", [], core.shorten)
         self.assertIn("My custom instructions", messages[1]["content"])
-        self.assertIn("French", messages[1]["content"])
+        self.assertEqual(messages[1]["content"], "My custom instructions «««\nbonjour\n»»»")
         self.assertIn("«««\nbonjour\n»»»", messages[1]["content"])
         self.assertNotIn("bonjour", messages[0]["content"])
 

@@ -438,7 +438,7 @@ class AiSettingsDialog(QDialog):
         lay.addLayout(row)
 
         self.template = QPlainTextEdit()
-        self.template.setPlainText(self.cur["system_prompt"] or prompting.default_template(self.cur["writing_language"]))
+        self.template.setPlainText(self.cur["system_prompt"] or prompting.default_template())
         self.highlighter = VarHighlighter(self.template.document())
         self.template.textChanged.connect(self._refresh_warnings)
         lay.addWidget(self.template, 1)
@@ -451,7 +451,7 @@ class AiSettingsDialog(QDialog):
         self.btn_preview.clicked.connect(self._preview)
         self.btn_reset = QPushButton(t("pr.reset"))
         self.btn_reset.clicked.connect(
-            lambda: self.template.setPlainText(prompting.default_template(self.cur["writing_language"]))
+            lambda: self.template.setPlainText(prompting.default_template())
         )
         row2.addWidget(self.btn_preview)
         row2.addWidget(self.btn_reset)

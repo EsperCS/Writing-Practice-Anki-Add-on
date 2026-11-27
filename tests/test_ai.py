@@ -94,7 +94,7 @@ class Prompting(unittest.TestCase):
         msgs = ai.build_messages(SETTINGS, "travel", "My essay", ITEMS)
         self.assertEqual([m["role"] for m in msgs], ["system", "user"])
         self.assertIn("ONE JSON object", msgs[0]["content"])
-        self.assertIn("giáo viên tiếng Anh", msgs[1]["content"])
+        self.assertIn("giáo viên Tiếng Anh", msgs[1]["content"])
         self.assertIn("My essay", msgs[1]["content"])
         self.assertIn("- analyze: phân tích", msgs[1]["content"])
         self.assertNotIn("<essay>", msgs[1]["content"])  # every variable was replaced

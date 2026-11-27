@@ -425,7 +425,7 @@ assert "5 characters" in en.progress.text()
 assert not en.exam_box.isEnabled()
 assert "Japanese" in en.copy_text()
 language_settings = ui.AiSettingsDialog(None, settings_en)
-assert "Japanese" in language_settings.template.toPlainText()
+assert "<language>" in language_settings.template.toPlainText()
 assert "English teacher" not in language_settings.template.toPlainText()
 language_settings._save()
 assert settings_en.load()["system_prompt"] == ""
@@ -598,13 +598,13 @@ integration.language_box.setCurrentIndex(integration.language_box.findData("ja")
 integration.editor.setPlainText("学校に行く")
 integration._on_text_settled()
 integration_dialog = ui.AiSettingsDialog(None, integration_settings, preview_data=integration._preview_data)
-assert i18n.t("language.ja") in integration_dialog.template.toPlainText()
+assert "<language>" in integration_dialog.template.toPlainText()
 assert not integration_dialog.fields["exam"].isEnabled()
 assert integration_dialog.fields["exam"].currentText() == prompting.exam_label("none")
 assert not integration_dialog.fields["scoring"].isEnabled()
 assert integration_dialog.fields["scoring"].currentData() == "none"
-assert "Japanese" in integration_dialog.preview_messages()[1]["content"]
-assert "Japanese" in integration.copy_text()
+assert i18n.t("language.ja") in integration_dialog.preview_messages()[1]["content"]
+assert i18n.t("language.ja") in integration.copy_text()
 integration._grade()
 wait_until(lambda: not integration.grading)
 assert integration.feedback and integration.feedback["overall"] == "ok"
@@ -614,8 +614,8 @@ try:
 finally:
     ui.TopicDialog = RealTopicDialog
 assert len(payloads) == 2
-assert "rewrite in Japanese" in payloads[0]["messages"][1]["content"]
-assert "Japanese" in payloads[1]["messages"][1]["content"]
+assert "bản viết lại và ví dụ phải bằng Tiếng Nhật" in payloads[0]["messages"][1]["content"]
+assert i18n.t("language.ja") in payloads[1]["messages"][1]["content"]
 assert "IELTS" not in str(payloads)
 
 print("UI SMOKE OK")
