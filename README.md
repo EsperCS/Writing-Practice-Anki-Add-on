@@ -11,7 +11,7 @@ Reviewing a card proves you *recognise* a word. Using it in a sentence is what m
 ## Features
 
 - **Today's words, one click away.** When you leave the review screen (or any time with **Tools → Write with today's words…** / `Ctrl+Alt+W`), you get a table of the notes you reviewed today. Filter by deck, or show only cards you saw for the first time today.
-- **Live word tracking.** Words you use are ticked as you type, including inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`).
+- **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); the other languages use exact forms.
 - **Topic ideas.** Not sure what to write about? **Suggest topic** proposes four topics built around your words, shaped by your level and exam. Choosing one marks 4–6 target words with 🎯.
 - **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* score for IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge, or CEFR.
 - **Fully customisable.** Strictness, scoring, level of detail, which parts to show, custom instructions, built-in and personal grading styles, and an editable prompt with variables.
@@ -32,7 +32,7 @@ Or copy the `writing_practice` folder from this repository into your Anki `addon
 
 ## Using it
 
-1. Study some cards as usual. When you leave the review screen, Anki asks whether you want to practise writing with the words you studied (only if you studied at least 5 notes today, and not again within 30 minutes; both are configurable). You can also open the window from **Tools → Write with today's words…**.
+1. Study some cards as usual. When you leave the review screen, Anki asks whether you want to practise writing with the words you studied (only if you studied at least 5 notes today, and not again within 30 minutes; both are configurable). You can also open the window from **Tools → Write with today's words…**. Choose the language you are learning in the writing window; filter by deck independently.
 2. Type a topic, or click **Suggest topic**.
 3. Write. The table ticks off the words you use and counts your words.
 4. Click **AI feedback** (needs an API key, see below) or **Copy prompt** (needs nothing).
@@ -111,11 +111,12 @@ By default the first field of a note is the word and the second is its meaning, 
 
 ## Language
 
-The interface, the prompts sent to the AI, and the AI's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**. The add-on is built for people **learning English**: the word matching understands English inflection only. To get feedback in another language, write it in **Custom instructions** (for example *reply in Spanish*).
+The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**. This is independent of the language you are learning and the language you choose for AI feedback. Built-in English exam scoring applies only when learning English.
 
 ## Limitations
 
-- English only for word matching. It uses a small built-in stemmer plus a list of common irregular verbs, so unusual irregular forms may not be recognised, and a ticked word only means the word *appears*, not that it was used correctly. That is what the AI feedback is for.
+- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. For Italian, Japanese, French, Chinese, Korean, Russian and Vietnamese, matching uses the exact form on the card rather than identifying inflections. Japanese and Chinese matches may occur inside longer words. A tick only means the form appears, not that it was used correctly.
+- Japanese and Chinese writing progress is measured in non-whitespace characters rather than words.
 - Free AI models can be slow, unavailable, or wrong. Read the feedback critically.
 - Desktop Anki only.
 

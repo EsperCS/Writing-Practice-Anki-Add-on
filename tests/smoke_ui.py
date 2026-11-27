@@ -2,6 +2,7 @@
 
 Run: QT_QPA_PLATFORM=offscreen <anki-venv>/python tests/smoke_ui.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -412,6 +413,36 @@ assert [en.mode.itemText(i) for i in range(2)] == ["Reviewed today", "New cards 
 assert en.deck.itemText(0) == "(All decks)"
 assert_english("main window", en)
 
+# Target language is independent of UI/feedback language and persists with the draft.
+en.editor.setPlainText("学校に行く")
+en.topic.setText("旅行")
+en.language_box.setCurrentIndex(en.language_box.findData("ja"))
+en._on_text_settled()
+assert en.editor.toPlainText() == "学校に行く" and en.topic.text() == "旅行"
+assert settings_en.load()["writing_language"] == "ja"
+assert store_en.get_draft(ui.today())["language"] == "ja"
+assert "5 characters" in en.progress.text()
+assert not en.exam_box.isEnabled()
+assert "Japanese" in en.copy_text()
+language_settings = ui.AiSettingsDialog(None, settings_en)
+assert "Japanese" in language_settings.template.toPlainText()
+assert "English teacher" not in language_settings.template.toPlainText()
+language_settings._save()
+assert settings_en.load()["system_prompt"] == ""
+restored_draft = ui.WritingDialog(None, loader_en, store_en, {}, settings_en, grader=grader)
+assert restored_draft.language_box.currentData() == "ja"
+assert restored_draft.editor.toPlainText() == "学校に行く"
+en.language_box.setCurrentIndex(en.language_box.findData("en"))
+assert en.exam_box.isEnabled()
+en.feedback = {"overall": "Old feedback"}
+en.feedback_view.setPlainText("Old feedback")
+en._grading_language = "en"
+en.grading = True
+en.language_box.setCurrentIndex(en.language_box.findData("ja"))
+en._on_graded({"overall": "Late feedback"}, None)
+assert en.feedback is None and "Late feedback" not in en.feedback_view.toPlainText()
+en.language_box.setCurrentIndex(en.language_box.findData("en"))
+
 en.editor.setPlainText("I adopted a plan.")
 en._on_text_settled()
 assert en.progress.text() == "Used 1/2 words  ·  4 words", en.progress.text()
@@ -503,5 +534,88 @@ assert vi_again.btn_ai.text() == "AI chấm bài"
 assert vi_again.preset_box.findText("Luyện hằng ngày") >= 0 and vi_again.preset_box.findText("Daily practice") < 0
 assert vi_again.preset_box.currentText() == "My style"  # the user's own style with identical options was the active one
 assert vi_again.progress.text() == "Đã dùng 0/2 từ  ·  0 chữ", vi_again.progress.text()
+
+# A saved entry restores its own target language without changing its text.
+entry = store_en.add_entry("2026-11-22", "旅行", "学校に行く", [], 0, language="ja")
+hist_jp = ui.HistoryDialog(None, store_en)
+assert "0/0" in hist_jp.view.toPlainText()
+assert "5" in hist_jp.view.toPlainText()
+restored = ui.WritingDialog(None, loader_en, core.Store(os.path.join(tmp_en.name, "restore", "d.json")),
+                            {}, settings_en, grader=grader)
+restored._load_history_entry(entry)
+assert restored.language_box.currentData() == "ja"
+assert restored.editor.toPlainText() == "学校に行く" and restored.topic.text() == "旅行"
+assert restored.entry_id == entry["id"]
+restored.dirty = False
+restored.language_box.setCurrentIndex(restored.language_box.findData("fr"))
+assert restored.dirty and restored.store.get_draft(ui.today())["language"] == "fr"
+old_revision = restored._language_revision
+restored._grading_language = "fr"
+restored.language_box.setCurrentIndex(restored.language_box.findData("ja"))
+restored.language_box.setCurrentIndex(restored.language_box.findData("fr"))
+restored._on_graded({"overall": "Old result"}, None, old_revision)
+assert restored.feedback is None
+settings_en.update(exam="IELTS")
+settings_en.update(profile={"scoring": "criteria"})
+exam_dialog = ui.WritingDialog(None, loader_en, core.Store(os.path.join(tmp_en.name, "exam", "d.json")),
+                               {}, settings_en, grader=grader)
+exam_dialog.language_box.setCurrentIndex(exam_dialog.language_box.findData("ja"))
+assert exam_dialog.exam_box.currentText() == prompting.exam_label("none")
+exam_dialog._on_preset_picked(exam_dialog.preset_box.findData("daily"))
+exam_dialog.language_box.setCurrentIndex(exam_dialog.language_box.findData("en"))
+assert exam_dialog.exam_box.currentText() == "IELTS"
+assert settings_en.load()["profile"]["scoring"] == "criteria"
+exam_dialog.editor.setPlainText("already saved English text")
+exam_dialog._save_entry()
+exam_dialog._load_history_entry({"id": 999, "language": "ja", "topic": "trip", "text": "学校"})
+assert exam_dialog.store.get_draft(ui.today()) == {}
+
+# One flow exercises editor, preview, copy, grading and topic transport without network.
+integration_settings = ai.AiSettings(os.path.join(tmp_en.name, "integration", "settings.json"))
+integration_settings.update(api_key="fake", exam="IELTS", profile={"language": "en", "scoring": "criteria"})
+payloads = []
+
+
+def fake_transport(_url, _key, payload, _timeout):
+    payloads.append(payload)
+    response = ({"topics": [{"title": "学校", "angle": "school", "words": ["学校"]}]}
+                if "topics" in payload["messages"][0]["content"] else {"overall": "ok"})
+    return 200, {"choices": [{"message": {"content": json.dumps(response, ensure_ascii=False)}}]}
+
+
+def grade_for_test(s, topic, text, items):
+    return ai.grade(s, topic, text, items, post=fake_transport)
+
+
+def topics_for_test(s, items, hint, avoid):
+    return ai.suggest_topics(s, items, hint, avoid, post=fake_transport)
+
+
+integration = ui.WritingDialog(None, lambda _mode: [core.make_item(10, "Japanese", "学校", "school")],
+                               core.Store(os.path.join(tmp_en.name, "integration", "data.json")), {},
+                               integration_settings, grader=grade_for_test, suggester=topics_for_test)
+integration.language_box.setCurrentIndex(integration.language_box.findData("ja"))
+integration.editor.setPlainText("学校に行く")
+integration._on_text_settled()
+integration_dialog = ui.AiSettingsDialog(None, integration_settings, preview_data=integration._preview_data)
+assert i18n.t("language.ja") in integration_dialog.template.toPlainText()
+assert not integration_dialog.fields["exam"].isEnabled()
+assert integration_dialog.fields["exam"].currentText() == prompting.exam_label("none")
+assert not integration_dialog.fields["scoring"].isEnabled()
+assert integration_dialog.fields["scoring"].currentData() == "none"
+assert "Japanese" in integration_dialog.preview_messages()[1]["content"]
+assert "Japanese" in integration.copy_text()
+integration._grade()
+wait_until(lambda: not integration.grading)
+assert integration.feedback and integration.feedback["overall"] == "ok"
+ui.TopicDialog = FakeTopicDialog
+try:
+    integration._suggest_topic()
+finally:
+    ui.TopicDialog = RealTopicDialog
+assert len(payloads) == 2
+assert "rewrite in Japanese" in payloads[0]["messages"][1]["content"]
+assert "Japanese" in payloads[1]["messages"][1]["content"]
+assert "IELTS" not in str(payloads)
 
 print("UI SMOKE OK")

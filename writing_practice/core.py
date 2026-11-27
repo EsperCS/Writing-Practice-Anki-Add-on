@@ -7,8 +7,15 @@ import os
 import re
 import tempfile
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable
+
+LANGUAGES = ("en", "it", "ja", "fr", "zh", "ko", "ru", "vi")
+
+
+def writing_language(value) -> str:
+    return value if isinstance(value, str) and value in LANGUAGES else "en"
 
 # ---------------------------------------------------------------- text cleanup
 
@@ -149,16 +156,35 @@ def _phrase_in(stems: list[str], tokens: list[str], gap: int = 3) -> bool:
     return False
 
 
-def used_items(items: Iterable[VocabItem], text: str) -> set[int]:
+def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> set[int]:
     """Return the nids of items whose headword (or a variant) appears in `text`."""
+    if writing_language(language) != "en":
+        text = unicodedata.normalize("NFC", text or "").casefold()
+        result = set()
+        for item in items:
+            front = unicodedata.normalize("NFC", clean_html(item.front)).casefold()
+            parts = [part.strip() for part in re.split(r"\s*[/;,]\s*", _PAREN.sub("", front)) if part.strip()]
+            for part in parts:
+                pattern = re.escape(part).replace(r"\ ", r"\s+")
+                if language not in ("ja", "zh"):
+                    pattern = r"(?<!\w)" + pattern + r"(?!\w)"
+                if re.search(pattern, text):
+                    result.add(item.nid)
+                    break
+        return result
     tokens = tokenize(text)
     if not tokens:
         return set()
     return {it.nid for it in items if any(_phrase_in(v, tokens) for v in it.variants)}
 
 
-def count_words(text: str) -> int:
-    return len(_WORD.findall(text or ""))
+def count_words(text: str, language: str = "en") -> int:
+    text = text or ""
+    if language in ("ja", "zh"):
+        return sum(not char.isspace() for char in text)
+    if writing_language(language) != "en":
+        return len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", text, re.UNICODE))
+    return len(_WORD.findall(text))
 
 
 # ---------------------------------------------------------------- selecting today's words
@@ -245,9 +271,9 @@ class Store:
         d = self._load()["draft"]
         return d if d.get("day") == day else {}
 
-    def set_draft(self, day: str, topic: str, text: str) -> None:
+    def set_draft(self, day: str, topic: str, text: str, language: str = "en") -> None:
         data = self._load()
-        data["draft"] = {"day": day, "topic": topic, "text": text}
+        data["draft"] = {"day": day, "topic": topic, "text": text, "language": writing_language(language)}
         self._save(data)
 
     def clear_draft(self) -> None:
@@ -257,14 +283,16 @@ class Store:
 
     # entries --------------------------------------------------------
     def add_entry(
-        self, day: str, topic: str, text: str, used: list[str], total: int, feedback: dict | None = None
+        self, day: str, topic: str, text: str, used: list[str], total: int, feedback: dict | None = None,
+        language: str = "en",
     ) -> dict:
         entry = {
             "id": int(time.time() * 1000),
             "day": day,
             "topic": topic,
             "text": text,
-            "words": count_words(text),
+            "language": writing_language(language),
+            "words": count_words(text, language),
             "used": used,
             "total": total,
         }
@@ -282,7 +310,7 @@ class Store:
             if e.get("id") == entry_id:
                 e.update(fields)
                 if "text" in fields:
-                    e["words"] = count_words(fields["text"])
+                    e["words"] = count_words(fields["text"], fields.get("language", e.get("language", "en")))
                 self._save(data)
                 return True
         return False

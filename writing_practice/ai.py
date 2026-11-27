@@ -37,7 +37,7 @@ class AiError(Exception):
 
 _SETTING_KEYS = (
     "api_key", "model", "system_prompt", "profile", "level", "exam", "preset", "user_presets",
-    "ui_language", "field_map",
+    "ui_language", "field_map", "writing_language",
 )
 
 
@@ -85,6 +85,7 @@ class AiSettings:
             "user_presets": user_presets,
             "preset": prompting.match_preset(profile, level, exam, user_presets, str(d.get("preset", ""))),
             "ui_language": ui_language if ui_language in ("auto", "en", "vi") else "auto",
+            "writing_language": core.writing_language(d.get("writing_language")),
             "field_map": _clean_field_map(d.get("field_map")),
         }
 
@@ -118,6 +119,8 @@ class AiSettings:
             fields["ui_language"] = "auto"
         if "field_map" in fields:
             fields["field_map"] = _clean_field_map(fields["field_map"])
+        if "writing_language" in fields:
+            fields["writing_language"] = core.writing_language(fields["writing_language"])
         data.update(fields)
         core.write_json_atomic(self.path, data)
 

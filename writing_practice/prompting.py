@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from .i18n import t
 from .strings import STRINGS
 
+LANGUAGE_NAMES = {"en": "English", "it": "Italian", "ja": "Japanese", "fr": "French",
+                  "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese"}
+
 VARIABLES = ("vocabs", "essay", "topic", "level", "exam", "rules")
 VAR_RE = re.compile(r"<(" + "|".join(VARIABLES) + r")>")
 
@@ -312,23 +315,35 @@ def build_format_rules(profile: dict) -> str:
 # ------------------------------------------------------------------ the template
 
 
-def default_template() -> str:
-    return t("p.template")
+def default_template(language: str = "en") -> str:
+    if language not in LANGUAGE_NAMES or language == "en":
+        return t("p.template")
+    return t("p.template_multilingual", language=t(f"language.{language}"))
 
 
 def is_default_template(text: str) -> bool:
     """True for the built-in prompt in any language, so switching language keeps following the default."""
-    return (text or "").strip() in {s.strip() for s in STRINGS["p.template"]}
+    defaults = {s.strip() for s in STRINGS["p.template"]}
+    for code in LANGUAGE_NAMES:
+        for template, name in zip(STRINGS["p.template_multilingual"], STRINGS[f"language.{code}"]):
+            defaults.add(template.format(language=name).strip())
+    return (text or "").strip() in defaults
 
 
-def template_warnings(template: str) -> list[str]:
+def template_warnings(template: str, language: str = "en") -> list[str]:
     """Plain-language notes shown under the prompt editor."""
     present = set(VAR_RE.findall(template or ""))
     if not (template or "").strip():
         return []
-    if not present:
-        return [t("p.warn.novars")]
     notes = []
+    if language != "en" and re.search(
+        r"\bonly\b.{0,40}\benglish\b|\benglish\b.{0,40}\bonly\b|"
+        r"chỉ.{0,40}tiếng anh|tiếng anh.{0,40}(?:duy nhất|chỉ)",
+        template, re.IGNORECASE,
+    ):
+        notes.append(t("p.warn.english_only"))
+    if not present:
+        return notes + [t("p.warn.novars")]
     if "essay" not in present:
         notes.append(t("p.warn.noessay"))
     if "rules" not in present:
@@ -367,17 +382,29 @@ def compose_messages(settings: dict, topic: str, essay: str, items, shorten) -> 
     filled with data, goes in the user message so student text never gets system-level weight."""
     profile = clean_profile(settings.get("profile"))
     exam, level = settings.get("exam", ""), settings.get("level", "")
-    template = (settings.get("system_prompt") or "").strip() or default_template()
+    language_code = settings.get("writing_language", "en")
+    language = LANGUAGE_NAMES.get(language_code, "English")
+    custom = (settings.get("system_prompt") or "").strip()
+    template = default_template(language_code) if not custom or is_default_template(custom) else custom
+    if language != "English":
+        profile["scoring"] = "none"
+        exam = EXAM_NONE
     topic_s = _one_line(_scrub(topic), 200) or t("p.none")
     vocabs = _fence(vocab_lines(items, shorten))
     body = _fence(essay)
+    rules = rules_text(profile, exam, level)
+    if language != "English" and profile["language"] == "vi":
+        rules = rules.replace(t("p.rules.lang.vi"), "Write all feedback in Vietnamese; quote the original text exactly.")
+    if language != "English" and active_suggestions(profile):
+        rules = rules.replace(t("p.rules.suggest", n=active_suggestions(profile)),
+                              f"Suggest {active_suggestions(profile)} unused words with examples in {language}.")
     values = {
         "vocabs": vocabs,
         "essay": body,
         "topic": topic_s,
         "level": level_phrase(level),
-        "exam": exam_phrase(exam),
-        "rules": rules_text(profile, exam, level),
+        "exam": exam_phrase(exam) if language == "English" else f"general {language}",
+        "rules": rules,
     }
     present = set(VAR_RE.findall(template))
     user = render_template(template, values)
@@ -385,6 +412,9 @@ def compose_messages(settings: dict, topic: str, essay: str, items, shorten) -> 
         user += t("p.legacy", topic=topic_s, vocabs=vocabs, essay=body)
     elif "essay" not in present:  # an essay-less prompt cannot grade anything
         user += t("p.legacy_essay", essay=body)
+    if language != "English":
+        user += (f"\n\nThe target language being learned is {language}; assess writing in {language}. "
+                 f"Write the rewrite in {language}, and write vocabulary examples in {language}.")
     return [
         {"role": "system", "content": build_format_rules(profile)},
         {"role": "user", "content": user},
@@ -411,6 +441,7 @@ def compose_topic_messages(settings: dict, items, hint: str, avoid: list[str], s
     """Ask for 4 writing topics built around the words in the table. Student-typed text is fenced as data."""
     profile = clean_profile(settings.get("profile"))
     exam, level = settings.get("exam", ""), settings.get("level", "")
+    language = LANGUAGE_NAMES.get(settings.get("writing_language"), "English")
     body = t(
         "p.topic.body",
         level=level_phrase(level),
@@ -419,6 +450,15 @@ def compose_topic_messages(settings: dict, items, hint: str, avoid: list[str], s
         angle_lang=t(f"p.angle.{profile['language']}"),
         vocabs=_fence(vocab_lines(items, shorten)),
     )
+    if language != "English":
+        angle_language = t(f"p.angle.{profile['language']}")
+        body = (
+            f"Help a learner practise {language}. Learner level: {level_phrase(level)}. "
+            f"Suggest four different suitable writing topics. Write each title in {language}. "
+            f"Write each angle {angle_language}. "
+            "Choose 4–6 relevant words per topic from this list, without inventing words:\n"
+            + _fence(vocab_lines(items, shorten))
+        )
     parts = [body]
     h = _one_line(_scrub(hint), 200)
     if h:
