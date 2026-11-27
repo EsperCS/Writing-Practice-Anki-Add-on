@@ -146,6 +146,7 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Từ đã dùng: {used}/{total}  ·  {words} chữ",
     ),
     "hist.feedback": ("AI feedback", "Nhận xét của AI"),
+    "hist.graded_version": ("Version that was graded", "Bản đã được chấm"),
     "hist.delete_title": ("Delete writing", "Xoá bài"),
     "hist.delete_q": ("Delete this writing? This can't be undone.", "Xoá bài viết này? Không hoàn tác được."),
     "common.close": ("Close", "Đóng"),

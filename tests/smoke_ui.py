@@ -229,12 +229,14 @@ assert dlg.btn_ai.isEnabled() and dlg.btn_ai.text() == "Chấm lại"
 # --- save carries the feedback; saving again updates instead of duplicating
 dlg._save_entry()
 assert len(store.entries()) == 1 and store.entries()[0]["feedback"]["overall"] == "Bài rất ổn."
+assert "graded_text" not in store.entries()[0]
 assert store.entries()[0]["used"] == ["analyze", "give sb/sth up"]
 assert store.get_draft(ui.today()) == {}
 dlg.editor.setPlainText("Yesterday I analyzed my notes.")
 dlg._save_entry()
 assert len(store.entries()) == 1 and "Yesterday" in store.entries()[0]["text"]
-assert store.entries()[0]["feedback"] is None
+assert store.entries()[0]["feedback"]["overall"] == "Bài rất ổn."
+assert store.entries()[0]["graded_text"] == "Yesterday I analyzed my notes and gave it up."
 
 # --- AI error is shown, not raised; key problems reopen settings
 dlg.editor.setPlainText("RAISE quota")
@@ -668,13 +670,50 @@ assert task_store.entries()[0].get("feedback") is None
 task.feedback = {"overall": "old"}
 task.feedback_for = ("I analyze.", "Topic", "cs")
 task._save_entry()
-assert task_store.entries()[0]["feedback"] is None and task_store.entries()[0]["used"] == ["adopt"]
+assert task_store.entries()[0]["feedback"] == {"overall": "old"} and task_store.entries()[0]["used"] == ["adopt"]
+assert task_store.entries()[0]["graded_text"] == "I analyze."
 task._load_history_entry(task_store.entries()[0])
 old_revision = task._language_revision
 same_submission = task._submission()
 task._load_history_entry(task_store.entries()[0])
 task._on_graded({"overall": "old history result"}, None, old_revision, same_submission)
-assert task.feedback is None and "old history result" not in task.feedback_view.toPlainText()
+assert task.feedback == {"overall": "old"} and "old history result" not in task.feedback_view.toPlainText()
+
+# Graded feedback remains associated with the exact version that was graded.
+graded_store = core.Store(os.path.join(tmp_en.name, "graded", "data.json"))
+graded = ui.WritingDialog(None, loader_en, graded_store, {}, task_settings, grader=grader)
+graded.language_box.setCurrentIndex(graded.language_box.findData("cs"))
+graded.topic.setText("Topic")
+graded.editor.setPlainText("A <original>\nsecond line")
+graded._on_graded({"overall": "feedback A"}, None, submission=graded._submission())
+graded.editor.setPlainText("B edited")
+graded._save_entry()
+saved = graded_store.entries()[0]
+assert saved["text"] == "B edited" and saved["feedback"] == {"overall": "feedback A"}
+assert saved["graded_text"] == "A <original>\nsecond line"
+history = ui.HistoryDialog(None, graded_store)
+assert i18n.t("hist.graded_version") in history.view.toPlainText()
+assert "A <original>\nsecond line" in history.view.toPlainText()
+graded._load_history_entry(saved)
+graded.editor.setPlainText("C edited again")
+graded._save_entry()
+saved = graded_store.entries()[0]
+assert saved["text"] == "C edited again" and saved["feedback"] == {"overall": "feedback A"}
+assert saved["graded_text"] == "A <original>\nsecond line"
+graded._on_graded({"overall": "feedback C"}, None, submission=graded._submission())
+assert graded_store.entries()[0]["feedback"] == {"overall": "feedback C"}
+assert "graded_text" not in graded_store.entries()[0]
+graded._load_history_entry(saved)
+graded.editor.setPlainText("A <original>\nsecond line")
+graded._save_entry()
+assert "graded_text" not in graded_store.entries()[0]
+graded._on_graded({"overall": "feedback A again"}, None, submission=graded._submission())
+assert "graded_text" not in graded_store.entries()[0]
+graded.language_box.setCurrentIndex(graded.language_box.findData("en"))
+graded.feedback = {"overall": "feedback A again"}
+graded.feedback_for = ("A <original>\nsecond line", "Topic", "cs")
+graded._save_entry()
+assert not graded_store.entries()[0].get("feedback") and "graded_text" not in graded_store.entries()[0]
 
 ui.TopicDialog = FakeTopicDialog
 try:

@@ -1054,7 +1054,7 @@ class WritingDialog(QDialog):
             entry = next((e for e in self.store.entries() if e["id"] == self.entry_id), None)
             if entry and (entry.get("text", "").strip(), entry.get("topic", "").strip(),
                           core.writing_language(entry.get("language"))) == self.feedback_for:
-                self.store.update_entry(self.entry_id, feedback=fb)
+                self.store.update_entry(self.entry_id, feedback=fb, graded_text=None)
 
     # ------------------------------------------------------------- actions
     def _save_entry(self) -> None:
@@ -1065,14 +1065,15 @@ class WritingDialog(QDialog):
         self.used = core.used_items(self.visible, text, self.language_box.currentData())
         used_words = [i.front for i in self.visible if i.nid in self.used]
         topic = self.topic.text().strip()
-        feedback = self.feedback if self.feedback_for == self._submission() else None
+        feedback = self.feedback if self.feedback_for and self.feedback_for[2] == self.language_box.currentData() else None
+        graded_text = self.feedback_for[0] if feedback and self.feedback_for[0] != text else None
         updated = self.entry_id is not None and self.store.update_entry(
             self.entry_id, topic=topic, text=text, used=used_words, total=len(self.visible), feedback=feedback,
-            language=self.language_box.currentData()
+            language=self.language_box.currentData(), graded_text=graded_text
         )
         if not updated:
             entry = self.store.add_entry(today(), topic, text, used_words, len(self.visible), feedback,
-                                         language=self.language_box.currentData())
+                                         language=self.language_box.currentData(), graded_text=graded_text)
             self.entry_id = entry["id"]
         self.store.clear_draft()
         self.dirty = False
@@ -1098,7 +1099,8 @@ class WritingDialog(QDialog):
         self.editor.setPlainText(entry.get("text", ""))
         self.entry_id = entry.get("id")
         self.feedback = entry.get("feedback")
-        self.feedback_for = self._submission() if self.feedback else None
+        self.feedback_for = (entry.get("graded_text") or entry.get("text", "").strip(),
+                             entry.get("topic", "").strip(), language) if self.feedback else None
         self.feedback_view.setHtml(ai.render_feedback_html(self.feedback) if self.feedback else "")
         self._topic_state = {}
         self._applied_topic = ""
@@ -1174,6 +1176,9 @@ class HistoryDialog(QDialog):
         out = f"<p><small>{esc(head)}<br>{used}</small></p><p>{body}</p>"
         if e.get("feedback"):
             out += f"<hr><h3>{esc(t('hist.feedback'))}</h3>" + ai.render_feedback_html(e["feedback"])
+        if e.get("graded_text"):
+            graded_text = esc(e["graded_text"]).replace("\n", "<br>")
+            out += f"<h3>{esc(t('hist.graded_version'))}</h3><p>{graded_text}</p>"
         self.view.setHtml(out)
 
     def _open(self) -> None:

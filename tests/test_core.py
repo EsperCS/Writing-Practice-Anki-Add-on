@@ -124,6 +124,18 @@ class StoreTests(unittest.TestCase):
         self.store.delete_entry(a["id"])
         self.assertEqual([e["id"] for e in self.store.entries()], [b["id"]])
 
+    def test_graded_text_is_optional_and_can_be_removed(self):
+        entry = self.store.add_entry("d", "topic", "edited", ["word"], 1,
+                                     {"overall": "ok"}, graded_text="original")
+        self.assertEqual(entry["graded_text"], "original")
+        self.assertEqual(self.store.entries()[0]["graded_text"], "original")
+        self.assertTrue(self.store.update_entry(entry["id"], graded_text=None))
+        stored = self.store.entries()[0]
+        self.assertNotIn("graded_text", stored)
+        self.assertEqual(stored, {k: v for k, v in entry.items() if k != "graded_text"})
+        other = self.store.add_entry("d", "topic", "text", [], 0)
+        self.assertNotIn("graded_text", other)
+
     def test_corrupt_file_does_not_crash(self):
         os.makedirs(os.path.dirname(self.store.path))
         with open(self.store.path, "w", encoding="utf-8") as f:

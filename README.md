@@ -36,7 +36,7 @@ Or copy the `writing_practice` folder from this repository into your Anki `addon
 2. Type a topic, or click **Suggest topic**.
 3. Write. The table ticks off the words you use and counts your words.
 4. Click **AI feedback** (needs an API key, see below) or **Copy prompt** (needs nothing). If you edit the text while grading, the result is discarded.
-5. **Save** keeps the writing under **Past writings**, with feedback only if it was produced for that exact text, topic and writing language. If you close the window without saving, your text is kept as a draft and comes back the next time you open it the same day.
+5. **Save** keeps the writing with its feedback; if you edited after grading, the graded version is kept with it and shown in **Past writings**. If you close the window without saving, your text is kept as a draft and comes back the next time you open it the same day.
 
 ![Topic ideas](docs/images/topics.png)
 

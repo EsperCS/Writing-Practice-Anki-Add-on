@@ -302,7 +302,7 @@ class Store:
     # entries --------------------------------------------------------
     def add_entry(
         self, day: str, topic: str, text: str, used: list[str], total: int, feedback: dict | None = None,
-        language: str = "en",
+        language: str = "en", graded_text: str | None = None,
     ) -> dict:
         entry = {
             "id": int(time.time() * 1000),
@@ -316,6 +316,8 @@ class Store:
         }
         if feedback:
             entry["feedback"] = feedback
+        if graded_text is not None:
+            entry["graded_text"] = graded_text
         data = self._load()
         data["entries"].append(entry)
         self._save(data)
@@ -327,6 +329,8 @@ class Store:
         for e in data["entries"]:
             if e.get("id") == entry_id:
                 e.update(fields)
+                if "graded_text" in fields and fields["graded_text"] is None:
+                    e.pop("graded_text", None)
                 if "text" in fields:
                     e["words"] = count_words(fields["text"], fields.get("language", e.get("language", "en")))
                 self._save(data)
