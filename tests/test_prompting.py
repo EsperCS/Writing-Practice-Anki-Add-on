@@ -70,6 +70,41 @@ class Profile(unittest.TestCase):
 
 
 class Rules(unittest.TestCase):
+    def test_per_language_exams_and_scales(self):
+        choices = {
+            "en": ["IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"],
+            "cs": ["CCE", "Trvalý pobyt A2", "Občanství B1"],
+            "it": ["CILS", "CELI", "PLIDA"], "ja": ["EJU", "J.TEST", "JLPT"],
+            "fr": ["DELF/DALF", "TCF", "TEF"], "zh": ["HSK", "TOCFL"],
+            "ko": ["TOPIK II", "TOPIK I"], "ru": ["TORFL"], "vi": ["Vietnamese proficiency"],
+        }
+        with lang("en"):
+            for code, exams in choices.items():
+                self.assertEqual(P.exam_choices(code), ["none", *exams])
+                for exam in exams:
+                    self.assertEqual(P.effective_exam(exam, code), exam)
+                    self.assertNotEqual(P.effective_exam(exam, "cs" if code != "cs" else "en"), exam)
+            for exam, scale in {"IELTS": "0–9", "TOEIC": "0–200", "TOEFL iBT": "1–6",
+                                "VSTEP": "0–10", "Cambridge": "0–5", "EJU": "0–50",
+                                "DELF/DALF": "/25", "TCF": "0–20", "HSK": "0–100",
+                                "TOPIK II": "0–100"}.items():
+                self.assertIn(scale, P.exam_info(exam).scale)
+            for exam in ("CCE", "Trvalý pobyt A2", "Občanství B1", "CILS", "CELI", "PLIDA", "J.TEST", "TEF", "TOCFL", "TORFL", "Vietnamese proficiency"):
+                self.assertIn("state", P.exam_info(exam).scale)
+            self.assertEqual(P.exam_info("ТРКИ"), P.exam_info("TORFL"))
+            self.assertIn("TOEFL", P.exam_info("TOEFL iBT").scale)
+            self.assertEqual(P.effective_exam("My exam", "cs"), "My exam")
+            self.assertIn("내용 및 과제 수행", P.rules_text({"scoring": "criteria"}, "TOPIK II", "", "ko"))
+
+    def test_no_writing_exams_have_estimate_without_criteria(self):
+        with lang("en"):
+            for exam, code in (("JLPT", "ja"), ("TOPIK I", "ko")):
+                system, user = P.compose_messages({"writing_language": code, "exam": exam, "profile": {"scoring": "criteria"}}, "", "x", [], core.shorten)
+                self.assertIn("no writing section", user["content"])
+                self.assertIn("estimate", user["content"].lower())
+                self.assertNotIn("each criterion", user["content"])
+                self.assertNotIn('"criteria"', system["content"])
+
     def test_language_checklists_and_effective_exam(self):
         for ui in ("en", "vi"):
             with lang(ui):

@@ -13,7 +13,7 @@ Reviewing a card proves you *recognise* a word. Using it in a sentence is what m
 - **Today's words, one click away.** When you leave the review screen (or any time with **Tools → Write with today's words…** / `Ctrl+Alt+W`), you get a table of the notes you reviewed today. Filter by deck, or show only cards you saw for the first time today.
 - **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); other languages use exact forms, with limited Czech ending matching.
 - **Topic ideas.** Not sure what to write about? **Suggest topic** proposes four topics built around your words, shaped by your level and exam. Choosing one marks 4–6 target words with 🎯.
-- **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* exam score for English or a CEFR score for other languages.
+- **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* exam score or CEFR level.
 - **Fully customisable.** Strictness, scoring, level of detail, which parts to show, custom instructions, built-in and personal grading styles, and an editable prompt with variables.
 - **No API key? No problem.** **Copy prompt** copies a ready-to-paste prompt (your words, topic and writing included) for ChatGPT, Gemini, Claude or any other chatbot.
 - **Your history.** Save your writings and read them again, with the AI feedback, under **Past writings**.
@@ -78,10 +78,12 @@ Under **AI settings → Grading options** you can set:
 | Max grammar errors | 3 · 5 · 10 · all |
 | Rewrite style | fix errors only · more natural · one level up |
 | Parts shown | overall comment · vocabulary · grammar · rewrite · suggested words |
-| Level / exam | A1–C2 or anything you type; IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge, or anything you type |
+| Level / exam | A1–C2 or anything you type; choose an exam for your writing language or type your own |
 | Custom instructions | free text, e.g. *check articles closely*, *address me as a coach*, *reply in Spanish* |
 
-Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach); IELTS exam is hidden outside English. IELTS, TOEIC, TOEFL iBT, VSTEP and Cambridge scoring apply only to English. For other writing languages, scoring can give an estimated CEFR level. Adjust the options and **Save as new style…** to keep your own.
+Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach); IELTS exam is hidden outside English. Each language remembers its own exam. Adjust the options and **Save as new style…** to keep your own.
+
+Available exams: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency. JLPT and TOPIK I have no writing section, so only a level estimate is given.
 
 ![Grading options](docs/images/settings-grading.png)
 

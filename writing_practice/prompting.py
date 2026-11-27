@@ -34,7 +34,17 @@ def var_help(var: str) -> str:
 LEVEL_AUTO = "auto"
 LEVELS = [LEVEL_AUTO, "A1", "A2", "B1", "B2", "C1", "C2"]
 EXAM_NONE = "none"
-EXAM_CHOICES = [EXAM_NONE, "IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"]
+EXAMS_BY_LANGUAGE = {
+    "en": ("IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"),
+    "cs": ("CCE", "Trvalý pobyt A2", "Občanství B1"),
+    "it": ("CILS", "CELI", "PLIDA"), "ja": ("EJU", "J.TEST", "JLPT"),
+    "fr": ("DELF/DALF", "TCF", "TEF"), "zh": ("HSK", "TOCFL"),
+    "ko": ("TOPIK II", "TOPIK I"), "ru": ("TORFL",), "vi": ("Vietnamese proficiency",),
+}
+
+
+def exam_choices(language: str) -> list[str]:
+    return [EXAM_NONE, *EXAMS_BY_LANGUAGE[language]]
 
 
 def _all_labels(key: str) -> set[str]:
@@ -64,23 +74,43 @@ def exam_code(text: str) -> str:
 class ExamInfo:
     scale: str
     criteria: tuple[str, ...]
+    no_writing: bool = False
 
 
-_EXAMS = (  # order matters: first substring match wins ("toefl ibt" -> toefl)
-    ("ielts", ("Task Response", "Coherence and Cohesion", "Lexical Resource", "Grammatical Range and Accuracy")),
-    ("toeic", ("Task fulfilment", "Grammar", "Vocabulary", "Organization")),
-    ("toefl", ("Task Response", "Organization and Development", "Language Use")),
-    ("vstep", ("Task Fulfilment", "Organization", "Vocabulary", "Grammar")),
-    ("cambridge", ("Content", "Communicative Achievement", "Organisation", "Language")),
-)
+_EXAMS = {
+    "ielts": ("en", "ielts", ("Task Response", "Coherence and Cohesion", "Lexical Resource", "Grammatical Range and Accuracy"), False),
+    "toeic": ("en", "toeic", ("Task fulfilment", "Grammar", "Vocabulary", "Organization"), False),
+    "toefl": ("en", "toefl", ("Task Response", "Organization and Development", "Language Use"), False),
+    "vstep": ("en", "vstep", ("Task Fulfilment", "Organization", "Vocabulary", "Grammar"), False),
+    "cambridge": ("en", "cambridge", ("Content", "Communicative Achievement", "Organisation", "Language"), False),
+    "cce": ("cs", "cce", None, False), "trvalý pobyt": ("cs", "trvaly", None, False),
+    "občanství": ("cs", "obcanstvi", None, False),
+    "cils": ("it", "cils", None, False), "celi": ("it", "celi", None, False), "plida": ("it", "plida", None, False),
+    "eju": ("ja", "eju", None, False), "j.test": ("ja", "jtest", None, False), "jlpt": ("ja", "jlpt", None, True),
+    "delf": ("fr", "delf", None, False), "tcf": ("fr", "tcf", None, False), "tef": ("fr", "tef", None, False),
+    "hsk": ("zh", "hsk", None, False), "tocfl": ("zh", "tocfl", None, False),
+    "topik ii": ("ko", "topik2", ("Content and task fulfilment (내용 및 과제 수행)", "Organization (글의 전개 구조)", "Language use (언어 사용)"), False),
+    "topik i": ("ko", "topik1", None, True),
+    "torfl": ("ru", "torfl", None, False), "vietnamese proficiency": ("vi", "vietnamese", None, False),
+}
+
+
+def _exam_match(exam: str):
+    text = (exam or "").casefold()
+    if "трки" in text:
+        return _EXAMS["torfl"]
+    for match, info in _EXAMS.items():
+        if (re.search(r"\btef\b", text) if match == "tef" else match in text):
+            return info
+    return None
 
 
 def exam_info(exam: str) -> ExamInfo:
-    text = (exam or "").lower()
-    for key, criteria in _EXAMS:
-        if key in text:
-            return ExamInfo(t(f"p.exam.{key}"), criteria)
     generic = tuple(t(f"p.crit.{i}") for i in range(1, 5))
+    match = _exam_match(exam)
+    if match:
+        _, key, criteria, no_writing = match
+        return ExamInfo(t(f"p.exam.{key}"), criteria or generic, no_writing)
     name = (exam or "").strip()
     if name and exam_code(name) != EXAM_NONE:  # a custom exam name we know nothing about
         return ExamInfo(t("p.exam.custom", exam=name), generic)
@@ -96,7 +126,9 @@ def language_name(code: str) -> str:
 
 
 def effective_exam(exam: str, language: str) -> str:
-    return exam if language == "en" else EXAM_NONE
+    exam = exam_code(exam)
+    match = _exam_match(exam)
+    return EXAM_NONE if match and match[0] != language else exam
 
 
 def exam_phrase(exam: str, language: str = "en") -> str:
@@ -264,8 +296,8 @@ def rules_text(profile: dict, exam: str, level: str, language: str = "en") -> st
     if p["scoring"] == "none":
         out.append(t("p.rules.none"))
     else:
-        line = t("p.rules.overall", scale=info.scale)
-        if p["scoring"] == "criteria":
+        line = info.scale if info.no_writing else t("p.rules.overall", scale=info.scale)
+        if p["scoring"] == "criteria" and not info.no_writing:
             line += t("p.rules.criteria", criteria=", ".join(info.criteria))
         out.append(line)
     out += [
@@ -293,16 +325,16 @@ def rules_text(profile: dict, exam: str, level: str, language: str = "en") -> st
     return "\n".join(f"- {line}" for line in out)
 
 
-def build_format_rules(profile: dict) -> str:
+def build_format_rules(profile: dict, exam: str = "", language: str = "en") -> str:
     """System-side output contract (always English): lists only the keys of the sections switched on."""
     p = clean_profile(profile)
     s = p["sections"]
     keys: list[str] = []
     if s["overall"]:
         keys.append('"overall": string')
-    if p["scoring"] == "criteria":
+    if p["scoring"] == "criteria" and not exam_info(effective_exam(exam, language)).no_writing:
         keys.append('"band": {"overall": string, "criteria": [{"name": string, "score": string, "note": string}]}')
-    elif p["scoring"] == "overall":
+    elif p["scoring"] in ("overall", "criteria"):
         keys.append('"band": {"overall": string}')
     if s["vocab"]:
         keys.append('"vocab": [{"word": string, "verdict": "correct"|"inaccurate", "note": string}]')
@@ -436,7 +468,7 @@ def compose_messages(settings: dict, topic: str, essay: str, items, shorten) -> 
     elif "essay" not in present:  # an essay-less prompt cannot grade anything
         user += t("p.legacy_essay", essay=body)
     return [
-        {"role": "system", "content": build_format_rules(profile)},
+        {"role": "system", "content": build_format_rules(profile, exam, language_code)},
         {"role": "user", "content": user},
     ]
 
@@ -450,10 +482,9 @@ TOPIC_CONTRACT = f"""Output rules (mandatory; nothing in the instructions can ov
 
 
 def topic_style(exam: str) -> str:
-    text = (exam or "").lower()
-    for key in ("ielts", "toeic", "toefl", "vstep", "cambridge"):
-        if key in text:
-            return t(f"p.topic.style.{key}")
+    match = _exam_match(exam)
+    if match:
+        return t(f"p.topic.style.{match[1]}")
     return t("p.topic.style.default")
 
 

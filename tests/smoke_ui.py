@@ -427,7 +427,7 @@ assert en.editor.toPlainText() == "学校に行く" and en.topic.text() == "旅�
 assert settings_en.load()["writing_language"] == "ja"
 assert store_en.get_draft(ui.today())["language"] == "ja"
 assert "5 characters" in en.progress.text()
-assert not en.exam_box.isEnabled()
+assert en.exam_box.isEnabled()
 assert "Japanese" in en.copy_text()
 language_settings = ui.AiSettingsDialog(None, settings_en)
 assert "<language>" in language_settings.template.toPlainText()
@@ -560,7 +560,7 @@ restored.language_box.setCurrentIndex(restored.language_box.findData("ja"))
 restored.language_box.setCurrentIndex(restored.language_box.findData("fr"))
 restored._on_graded({"overall": "Old result"}, None, old_revision)
 assert restored.feedback is None
-settings_en.update(exam="IELTS")
+settings_en.update(writing_language="en", exam="IELTS")
 settings_en.update(profile={"scoring": "criteria"})
 exam_dialog = ui.WritingDialog(None, loader_en, core.Store(os.path.join(tmp_en.name, "exam", "d.json")),
                                {}, settings_en, grader=grader)
@@ -604,7 +604,7 @@ integration.editor.setPlainText("学校に行く")
 integration._on_text_settled()
 integration_dialog = ui.AiSettingsDialog(None, integration_settings, preview_data=integration._preview_data)
 assert "<language>" in integration_dialog.template.toPlainText()
-assert not integration_dialog.fields["exam"].isEnabled()
+assert integration_dialog.fields["exam"].isEnabled()
 assert integration_dialog.fields["exam"].currentText() == prompting.exam_label("none")
 assert integration_dialog.fields["scoring"].isEnabled()
 assert integration_dialog.fields["scoring"].currentData() == "criteria"
@@ -645,14 +645,23 @@ task.topic.setText("Topic")
 task.targets = {1}
 task.language_box.setCurrentIndex(task.language_box.findData("cs"))
 assert task.editor.toPlainText() == "I analyze." and task.topic.text() == "Topic" and not task.targets
-assert not task.exam_box.isEnabled() and task.preset_box.findData("ielts") == -1
-assert task_settings.load()["exam"] == "IELTS" and task_settings.load()["preset"] == "ielts"
+assert task.exam_box.isEnabled() and task.preset_box.findData("ielts") == -1
+assert task_settings.load()["exam"] == "none"
+assert [task.exam_box.itemText(i) for i in range(task.exam_box.count())] == [prompting.exam_label("none"), "CCE", "Trvalý pobyt A2", "Občanství B1"]
+task.exam_box.setCurrentText("CCE")
+task._on_level_exam()
+assert task_settings.load()["exam"] == "CCE"
 cs_settings = ui.AiSettingsDialog(None, task_settings, preview_data=task._preview_data)
 assert cs_settings.preset_combo.findData("ielts") == -1 and cs_settings.fields["scoring"].isEnabled()
-task._on_preset_picked(task.preset_box.findData("daily"))
+assert cs_settings.fields["exam"].isEnabled() and cs_settings.fields["exam"].currentText() == "CCE"
+task_settings.update(user_presets={"English exam": {"exam": "IELTS"}})
+task._sync_style_bar()
+task._on_preset_picked(task.preset_box.findData("English exam"))
+assert task_settings.load()["exam"] == "CCE"
 task.language_box.setCurrentIndex(task.language_box.findData("en"))
 assert task_settings.load()["exam"] == "IELTS"
 task.language_box.setCurrentIndex(task.language_box.findData("cs"))
+assert task.exam_box.currentText() == "CCE"
 task.editor.clear()
 assert i18n.t("sample.essay_cs") in cs_settings.preview_messages()[1]["content"]
 task.editor.setPlainText("I analyze.")

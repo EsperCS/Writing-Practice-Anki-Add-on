@@ -3,7 +3,7 @@
 ## 1.1.0
 
 - Choose from nine writing languages: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian and Vietnamese. Writing, feedback and English/Vietnamese interface languages are independent.
-- Exam scoring and the IELTS style are English-only; other languages can receive an estimated CEFR score.
+- Each writing language remembers its exam: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency. Scores are estimates; JLPT and TOPIK I have no writing section, so only a level estimate is given. The built-in IELTS style remains English-only.
 - English uses stemmed word matching; other languages use case-insensitive exact Unicode forms, with limited Czech ending matching. Czech matching can tick unrelated words and miss stem changes; Japanese and Chinese count characters. A tick does not judge correct usage.
 - Corrections not verified against the writing are hidden. Results are discarded if the text changes during grading. Feedback is saved with your writing; if you edited after grading, the graded version is kept with it and shown in Past writings.
 - Custom prompts remain unchanged. Use the new `<language>` variable or Reset for prompts hard-coded to English.

@@ -284,8 +284,7 @@ class AiSettingsDialog(QDialog):
         form.addRow(t("st.level"), self.fields["level"])
         self.fields["exam"] = QComboBox()
         self.fields["exam"].setEditable(True)
-        self.fields["exam"].addItems([prompting.exam_label(c) for c in prompting.EXAM_CHOICES])
-        self.fields["exam"].setEnabled(self.cur["writing_language"] == "en")
+        self.fields["exam"].addItems([prompting.exam_label(c) for c in prompting.exam_choices(self.cur["writing_language"])])
         form.addRow(t("st.exam"), self.fields["exam"])
 
         self.fields["extra"] = QPlainTextEdit()
@@ -311,8 +310,7 @@ class AiSettingsDialog(QDialog):
             cb.setChecked(p["sections"][key])
         self.fields["extra"].setPlainText(p["extra"])
         self.fields["level"].setCurrentText(prompting.level_label(level))
-        shown_exam = exam if self.cur["writing_language"] == "en" else prompting.EXAM_NONE
-        self.fields["exam"].setCurrentText(prompting.exam_label(shown_exam))
+        self.fields["exam"].setCurrentText(prompting.exam_label(exam))
 
     def collect(self) -> tuple[dict, str, str]:
         p = {key: self.fields[key].currentData() for key in prompting.OPTIONS}
@@ -320,8 +318,7 @@ class AiSettingsDialog(QDialog):
         p["sections"] = {k: cb.isChecked() for k, cb in self.fields["sections"].items()}
         p["extra"] = self.fields["extra"].toPlainText()
         level = prompting.level_code(self.fields["level"].currentText())
-        exam = (prompting.exam_code(self.fields["exam"].currentText())
-                if self.cur["writing_language"] == "en" else self.cur["exam"])
+        exam = prompting.exam_code(self.fields["exam"].currentText())
         return prompting.clean_profile(p), level, exam
 
     # ----- presets
@@ -353,7 +350,8 @@ class AiSettingsDialog(QDialog):
     def _load_selected_preset(self, _index: int = 0) -> None:
         p = prompting.all_presets(self.user_presets).get(self._selected_preset())
         if p:
-            self._apply_values(p["profile"], p["level"], p["exam"])
+            exam = p["exam"] if prompting.effective_exam(p["exam"], self.cur["writing_language"]) == p["exam"] else self.collect()[2]
+            self._apply_values(p["profile"], p["level"], exam)
         self._update_preset_buttons()
 
     def _persist_presets(self) -> None:
@@ -724,7 +722,7 @@ class WritingDialog(QDialog):
         self.level_box.addItems([prompting.level_label(c) for c in prompting.LEVELS])
         self.exam_box = QComboBox()
         self.exam_box.setEditable(True)
-        self.exam_box.addItems([prompting.exam_label(c) for c in prompting.EXAM_CHOICES])
+        self.exam_box.addItems([prompting.exam_label(c) for c in prompting.exam_choices(self.language_box.currentData())])
         for box in (self.level_box, self.exam_box):
             box.activated.connect(self._on_level_exam)
             box.lineEdit().editingFinished.connect(self._on_level_exam)
@@ -826,11 +824,11 @@ class WritingDialog(QDialog):
             self.preset_box.addItem(t("main.custom_preset"), "")
         self.preset_box.setCurrentIndex(max(self.preset_box.findData(selected), 0))
         self.level_box.setCurrentText(prompting.level_label(s["level"]))
-        exam = s["exam"] if self.language_box.currentData() == "en" else prompting.EXAM_NONE
-        self.exam_box.setCurrentText(prompting.exam_label(exam))
+        self.exam_box.clear()
+        self.exam_box.addItems([prompting.exam_label(c) for c in prompting.exam_choices(self.language_box.currentData())])
+        self.exam_box.setCurrentText(prompting.exam_label(s["exam"]))
         for w in widgets:
             w.blockSignals(False)
-        self.exam_box.setEnabled(self.language_box.currentData() == "en")
 
     def _on_language_changed(self, *_args) -> None:
         language = self.language_box.currentData()
@@ -858,14 +856,14 @@ class WritingDialog(QDialog):
             profile = dict(preset["profile"])
             self.ai_settings.update(
                 profile=profile, level=preset["level"],
-                exam=preset["exam"] if self.language_box.currentData() == "en" else settings["exam"], preset=key
+                exam=preset["exam"] if prompting.effective_exam(preset["exam"], self.language_box.currentData()) == preset["exam"] else settings["exam"], preset=key
             )
         self._sync_style_bar()
 
     def _on_level_exam(self, *_args) -> None:
         level = prompting.level_code(self.level_box.currentText())
         cur = self.ai_settings.load()
-        exam = prompting.exam_code(self.exam_box.currentText()) if self.language_box.currentData() == "en" else cur["exam"]
+        exam = prompting.exam_code(self.exam_box.currentText())
         if (level, exam) != (cur["level"], cur["exam"]):
             self.ai_settings.update(level=level, exam=exam)
         self._sync_style_bar()

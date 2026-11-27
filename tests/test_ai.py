@@ -52,6 +52,23 @@ class FakePost:
 
 
 class Parsing(unittest.TestCase):
+    def test_per_language_exam_migration_and_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "settings.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"exam": "IELTS"}, f)
+            settings = ai.AiSettings(path)
+            self.assertEqual(settings.load()["exams"]["en"], "IELTS")
+            settings.update(writing_language="cs", exam="CCE")
+            self.assertEqual(settings.load()["exam"], "CCE")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["exam"], "IELTS")
+            settings.update(writing_language="en", exam="TOEIC")
+            settings.update(writing_language="cs")
+            self.assertEqual(settings.load()["exam"], "CCE")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["exam"], "TOEIC")
+
     def test_plain_fenced_and_chatty_json(self):
         body = json.dumps(GOOD)
         for raw in (body, f"```json\n{body}\n```", f"Đây là kết quả:\n{body}\nHết."):

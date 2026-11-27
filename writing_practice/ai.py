@@ -38,7 +38,7 @@ class AiError(Exception):
 
 _SETTING_KEYS = (
     "api_key", "model", "system_prompt", "profile", "level", "exam", "preset", "user_presets",
-    "ui_language", "field_map", "writing_language",
+    "ui_language", "field_map", "writing_language", "exams",
 )
 
 
@@ -74,7 +74,12 @@ class AiSettings:
         }
         profile = prompting.clean_profile(d["profile"]) if "profile" in d else base["profile"]
         level = prompting.level_code(d.get("level") or base["level"])  # also migrates old Vietnamese labels
-        exam = prompting.exam_code(d.get("exam") or base["exam"])
+        raw_exams = d.get("exams") if isinstance(d.get("exams"), dict) else {}
+        exams = {k: prompting.exam_code(v) for k, v in raw_exams.items() if k in core.LANGUAGES and isinstance(v, str)}
+        if "en" not in exams:
+            exams["en"] = prompting.exam_code(d.get("exam") or base["exam"])
+        writing_language = core.writing_language(d.get("writing_language"))
+        exam = exams.get(writing_language, prompting.EXAM_NONE)
         ui_language = d.get("ui_language")
         return {
             "api_key": str(d.get("api_key", "")).strip(),
@@ -83,10 +88,11 @@ class AiSettings:
             "profile": profile,
             "level": level,
             "exam": exam,
+            "exams": exams,
             "user_presets": user_presets,
             "preset": prompting.match_preset(profile, level, exam, user_presets, str(d.get("preset", ""))),
             "ui_language": ui_language if ui_language in ("auto", "en", "vi") else "auto",
-            "writing_language": core.writing_language(d.get("writing_language")),
+            "writing_language": writing_language,
             "field_map": _clean_field_map(d.get("field_map")),
         }
 
@@ -108,8 +114,16 @@ class AiSettings:
             fields["profile"] = prompting.clean_profile(fields["profile"])
         if "level" in fields:
             fields["level"] = prompting.level_code(fields["level"])
-        if "exam" in fields:
-            fields["exam"] = prompting.exam_code(fields["exam"])
+        if "exam" in fields or "exams" in fields:
+            source = fields.pop("exams", self.load()["exams"])
+            exams = {k: prompting.exam_code(v) for k, v in source.items() if k in core.LANGUAGES and isinstance(v, str)} if isinstance(source, dict) else {}
+            if "exam" in fields:
+                exam = prompting.exam_code(fields.pop("exam"))
+                language = core.writing_language(fields.get("writing_language", data.get("writing_language")))
+                exams[language] = exam
+                if language == "en":
+                    fields["exam"] = exam
+            fields["exams"] = exams
         if "user_presets" in fields:
             fields["user_presets"] = {
                 n: prompting.clean_preset(p)
