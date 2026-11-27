@@ -92,6 +92,7 @@ class Rules(unittest.TestCase):
             for exam in ("CCE", "Trvalý pobyt A2", "Občanství B1", "CILS", "CELI", "PLIDA", "J.TEST", "TEF", "TOCFL", "TORFL", "Vietnamese proficiency"):
                 self.assertIn("state", P.exam_info(exam).scale)
             self.assertEqual(P.exam_info("ТРКИ"), P.exam_info("TORFL"))
+            self.assertEqual(P.exam_info("DALF C1"), P.exam_info("DELF/DALF"))
             self.assertIn("TOEFL", P.exam_info("TOEFL iBT").scale)
             self.assertEqual(P.effective_exam("My exam", "cs"), "My exam")
             self.assertIn("내용 및 과제 수행", P.rules_text({"scoring": "criteria"}, "TOPIK II", "", "ko"))

@@ -87,7 +87,7 @@ _EXAMS = {
     "občanství": ("cs", "obcanstvi", None, False),
     "cils": ("it", "cils", None, False), "celi": ("it", "celi", None, False), "plida": ("it", "plida", None, False),
     "eju": ("ja", "eju", None, False), "j.test": ("ja", "jtest", None, False), "jlpt": ("ja", "jlpt", None, True),
-    "delf": ("fr", "delf", None, False), "tcf": ("fr", "tcf", None, False), "tef": ("fr", "tef", None, False),
+    "delf": ("fr", "delf", None, False), "dalf": ("fr", "delf", None, False), "tcf": ("fr", "tcf", None, False), "tef": ("fr", "tef", None, False),
     "hsk": ("zh", "hsk", None, False), "tocfl": ("zh", "tocfl", None, False),
     "topik ii": ("ko", "topik2", ("Content and task fulfilment (내용 및 과제 수행)", "Organization (글의 전개 구조)", "Language use (언어 사용)"), False),
     "topik i": ("ko", "topik1", None, True),
