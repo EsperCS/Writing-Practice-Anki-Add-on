@@ -353,6 +353,10 @@ STRINGS: dict[str, tuple[str, str]] = {
     ),
     "fb.vocab": ("Vocabulary", "Từ vựng"),
     "fb.grammar": ("Grammar", "Ngữ pháp"),
+    "fb.no_verified": (
+        "No verified corrections: the AI's suggested corrections did not quote your text exactly, so they were hidden.",
+        "Không có lỗi được kiểm chứng: các lỗi AI đưa ra không trích đúng nguyên văn bài của bạn nên đã bị ẩn.",
+    ),
     "fb.rewrite": ("Rewrite", "Bản viết lại"),
     "fb.suggestions": ("Try using", "Thử dùng thêm"),
     "fb.model": ("Graded by {model}", "Chấm bởi {model}"),

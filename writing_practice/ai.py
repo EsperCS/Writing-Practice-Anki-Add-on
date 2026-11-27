@@ -9,6 +9,7 @@ import html
 import json
 import re
 import socket
+import unicodedata
 import urllib.error
 import urllib.request
 
@@ -201,7 +202,7 @@ def _band(v) -> dict:
     }
 
 
-def normalize_feedback(obj: dict) -> dict:
+def normalize_feedback(obj: dict, essay: str | None = None) -> dict:
     """Coerce whatever the model returned into the schema; raise ValueError if nothing usable."""
     band = _band(obj.get("band"))
     fb = {
@@ -229,6 +230,16 @@ def normalize_feedback(obj: dict) -> dict:
         or band["overall"] or band["criteria"]
     ):
         raise ValueError("empty feedback")
+    if essay is not None:
+        def normalized(s):
+            return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s)).strip()
+
+        text = normalized(essay)
+        grammar = fb["grammar"]
+        fb["grammar"] = [row for row in grammar if normalized(row["original"]) and normalized(row["original"]) in text]
+        dropped = len(grammar) - len(fb["grammar"])
+        if dropped:
+            fb["unverified"] = dropped
     return fb
 
 
@@ -276,6 +287,8 @@ def render_feedback_html(fb: dict) -> str:
                 f"<span style='color:#2ea043'>{e(g['fix'])}</span>{why}</li>"
             )
         out.append("</ul>")
+    elif fb.get("unverified", 0) > 0:
+        out.append(f"<h4>{e(t('fb.grammar'))}</h4><p>{e(t('fb.no_verified'))}</p>")
     if fb.get("rewrite"):
         out.append(f"<h4>{e(t('fb.rewrite'))}</h4><p>{e(fb['rewrite']).replace(chr(10), '<br>')}</p>")
     if fb.get("suggestions"):
@@ -388,10 +401,10 @@ def _complete(post, key: str, model: str, messages: list[dict], timeout: float) 
     return content
 
 
-def _grade_with(post, key: str, model: str, messages: list[dict], timeout: float) -> dict:
+def _grade_with(post, key: str, model: str, messages: list[dict], timeout: float, essay: str) -> dict:
     raw = _complete(post, key, model, messages, timeout)
     try:
-        fb = normalize_feedback(extract_json(raw))
+        fb = normalize_feedback(extract_json(raw), essay)
     except ValueError:
         retry = messages + [
             {"role": "assistant", "content": raw[:4000]},
@@ -399,7 +412,7 @@ def _grade_with(post, key: str, model: str, messages: list[dict], timeout: float
         ]
         raw = _complete(post, key, model, retry, timeout)
         try:
-            fb = normalize_feedback(extract_json(raw))
+            fb = normalize_feedback(extract_json(raw), essay)
         except ValueError:
             # still unusable: show the model's text as-is rather than losing the answer
             fb = {
@@ -420,7 +433,8 @@ def grade(settings: dict, topic: str, text: str, items, post=None, timeout: floa
         raise AiError("toolong", t("err.toolong", n=MAX_ESSAY_CHARS))
     post = post or (lambda *a: _http("POST", *a))
     messages = build_messages(settings, topic, text, items)
-    return _run_chain(settings, lambda model: _grade_with(post, key, model, messages, timeout))
+    essay = prompting._scrub(text).strip()
+    return _run_chain(settings, lambda model: _grade_with(post, key, model, messages, timeout, essay))
 
 
 def _run_chain(settings: dict, one):

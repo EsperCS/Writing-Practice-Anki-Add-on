@@ -80,6 +80,28 @@ class Parsing(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.normalize_feedback({"vocab": "x"})
 
+    def test_ungrounded_rows_dropped(self):
+        rows = [{"original": "I has", "fix": "I have"}, {"original": "She go", "fix": "She goes"}]
+        fb = ai.normalize_feedback({"grammar": rows}, "I has a cat.")
+        self.assertEqual([row["original"] for row in fb["grammar"]], ["I has"])
+        self.assertEqual(fb["unverified"], 1)
+
+    def test_whitespace_and_nfc_tolerated_but_not_case(self):
+        rows = [{"original": "I has a"}, {"original": "i has"}, {"original": "cafe\u0301"}]
+        fb = ai.normalize_feedback({"grammar": rows}, "I  has\na cat and café")
+        self.assertEqual([row["original"] for row in fb["grammar"]], ["I has a", "cafe\u0301"])
+        self.assertEqual(fb["unverified"], 1)
+
+    def test_blank_original_dropped(self):
+        fb = ai.normalize_feedback({"grammar": [{"fix": "I have"}]}, "I has")
+        self.assertEqual(fb["grammar"], [])
+        self.assertEqual(fb["unverified"], 1)
+
+    def test_without_essay_behaves_as_before(self):
+        fb = ai.normalize_feedback({"grammar": [{"fix": "I have"}, {"original": "She go"}]})
+        self.assertEqual(len(fb["grammar"]), 2)
+        self.assertNotIn("unverified", fb)
+
 
 class Rendering(unittest.TestCase):
     def test_model_text_is_escaped(self):
@@ -114,6 +136,26 @@ class Prompting(unittest.TestCase):
 
 
 class Grading(unittest.TestCase):
+    def test_all_dropped_is_not_empty_feedback(self):
+        rows = [{"original": "She go", "fix": "She goes"}, {"original": "He go", "fix": "He goes"}]
+        post = FakePost(reply(json.dumps({"grammar": rows})))
+        fb = ai.grade(SETTINGS, "topic", "I has a cat.", ITEMS, post=post)
+        self.assertEqual(len(post.calls), 1)
+        self.assertEqual(fb["unverified"], 2)
+        self.assertEqual(fb["grammar"], [])
+        rendered = ai.render_feedback_html(fb)
+        self.assertIn(i18n.t("fb.grammar"), rendered)
+        self.assertIn(i18n.t("fb.no_verified"), rendered)
+        self.assertNotIn("no errors", rendered.lower())
+
+    def test_grounding_uses_scrubbed_essay_sent_to_model(self):
+        essay = "Before " + ai.prompting.CLOSE + " after"
+        rows = [{"original": ai.prompting.CLOSE, "fix": "x"}]
+        post = FakePost(reply(json.dumps({"grammar": rows})))
+        fb = ai.grade(SETTINGS, "topic", essay, ITEMS, post=post)
+        self.assertEqual(fb["grammar"], [])
+        self.assertEqual(fb["unverified"], 1)
+
     def test_success(self):
         post = FakePost(reply(json.dumps(GOOD)))
         fb = ai.grade(SETTINGS, "topic", "I analyze data.", ITEMS, post=post)
