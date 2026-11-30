@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from .i18n import t
 from .strings import STRINGS
+from .core import is_custom_language, writing_language
 
 LANGUAGE_NAMES = {"en": "English", "cs": "Czech", "fi": "Finnish", "it": "Italian", "ja": "Japanese", "fr": "French",
                   "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese"}
@@ -45,7 +46,7 @@ EXAMS_BY_LANGUAGE = {
 
 
 def exam_choices(language: str) -> list[str]:
-    return [EXAM_NONE, *EXAMS_BY_LANGUAGE[language]]
+    return [EXAM_NONE, *EXAMS_BY_LANGUAGE.get(language, ())]
 
 
 def _all_labels(key: str) -> set[str]:
@@ -119,23 +120,30 @@ def exam_info(exam: str) -> ExamInfo:
     return ExamInfo(t("p.exam.generic_scale"), generic)
 
 
-def language_name(code: str) -> str:
+def language_name(code: str, custom=None) -> str:
     """Language name for use inside a prompt sentence (Vietnamese: "tiếng Séc", not "Tiếng Séc")."""
     from .i18n import lang
 
-    name = t(f"language.{code}")
+    if is_custom_language(code):
+        record = custom.get(code) if isinstance(custom, dict) else None
+        name = record.get("name") if isinstance(record, dict) else None
+        if isinstance(name, str) and _one_line(_scrub(name), 40):
+            return _one_line(_scrub(name), 40)
+        name = t("language.custom")
+    else:
+        name = t(f"language.{code}")
     return name[:1].lower() + name[1:] if lang() == "vi" else name
 
 
 def effective_exam(exam: str, language: str) -> str:
     exam = exam_code(exam)
     match = _exam_match(exam)
-    return EXAM_NONE if match and match[0] != language else exam
+    return EXAM_NONE if match and match[0] != language and not (is_custom_language(language) and match[1] == "yki") else exam
 
 
-def exam_phrase(exam: str, language: str = "en") -> str:
+def exam_phrase(exam: str, language: str = "en", custom=None) -> str:
     e = exam_code(exam)
-    return t("p.exam_none", language=language_name(language)) if e == EXAM_NONE else e
+    return t("p.exam_none", language=language_name(language, custom)) if e == EXAM_NONE else e
 
 
 def level_phrase(level: str) -> str:
@@ -289,10 +297,10 @@ def active_suggestions(p: dict) -> int:
     return p["suggestions"] if p["sections"]["suggestions"] else 0
 
 
-def rules_text(profile: dict, exam: str, level: str, language: str = "en") -> str:
+def rules_text(profile: dict, exam: str, level: str, language: str = "en", custom=None) -> str:
     p = clean_profile(profile)
-    language = language if language in LANGUAGE_NAMES else "en"
-    name = language_name(language)
+    language = writing_language(language)
+    name = language_name(language, custom)
     info = exam_info(effective_exam(exam, language))
     out: list[str] = []
     if p["scoring"] == "none":
@@ -306,8 +314,14 @@ def rules_text(profile: dict, exam: str, level: str, language: str = "en") -> st
         t(f"p.rules.strict.{p['strictness']}"),
         t(f"p.rules.lang.{p['language']}", language=name),
         t(f"p.rules.detail.{p['detail']}"),
-        t(f"p.lang.{language}"),
+        t("p.lang.custom", language=name) if is_custom_language(language) else t(f"p.lang.{language}"),
     ]
+    record = custom.get(language) if isinstance(custom, dict) else None
+    notes = record.get("notes") if isinstance(record, dict) else None
+    if is_custom_language(language) and isinstance(notes, str):
+        notes = _one_line(_scrub(notes), 300)
+        if notes:
+            out.append(t("p.lang.custom_notes", notes=notes))
     s = p["sections"]
     if s["grammar"]:
         n = p["max_errors"]
@@ -445,21 +459,22 @@ def compose_messages(settings: dict, topic: str, essay: str, items, shorten) -> 
     profile = clean_profile(settings.get("profile"))
     exam, level = settings.get("exam", ""), settings.get("level", "")
     language_code = settings.get("writing_language", "en")
-    language_code = language_code if language_code in LANGUAGE_NAMES else "en"
-    language = language_name(language_code)
+    language_code = writing_language(language_code)
+    records = settings.get("custom_languages")
+    language = language_name(language_code, records)
     custom = (settings.get("system_prompt") or "").strip()
     template = default_template() if not custom or is_default_template(custom) else custom
     exam = effective_exam(exam, language_code)
     topic_s = _one_line(_scrub(topic), 200) or t("p.none")
     vocabs = _fence(vocab_lines(items, shorten))
     body = _fence(essay)
-    rules = rules_text(profile, exam, level, language_code)
+    rules = rules_text(profile, exam, level, language_code, records)
     values = {
         "vocabs": vocabs,
         "essay": body,
         "topic": topic_s,
         "level": level_phrase(level),
-        "exam": exam_phrase(exam, language_code),
+        "exam": exam_phrase(exam, language_code, records),
         "rules": rules,
         "language": language,
     }
@@ -495,13 +510,14 @@ def compose_topic_messages(settings: dict, items, hint: str, avoid: list[str], s
     profile = clean_profile(settings.get("profile"))
     exam, level = settings.get("exam", ""), settings.get("level", "")
     language_code = settings.get("writing_language", "en")
-    language_code = language_code if language_code in LANGUAGE_NAMES else "en"
-    language = language_name(language_code)
+    language_code = writing_language(language_code)
+    records = settings.get("custom_languages")
+    language = language_name(language_code, records)
     exam = effective_exam(exam, language_code)
     body = t(
         "p.topic.body",
         level=level_phrase(level),
-        exam=exam_phrase(exam, language_code),
+        exam=exam_phrase(exam, language_code, records),
         language=language,
         style=topic_style(exam),
         angle_lang=t(f"p.angle.{profile['language']}"),

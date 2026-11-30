@@ -6,6 +6,9 @@ Placeholders use str.format syntax ({name}); the two languages must use the same
 """
 
 STRINGS: dict[str, tuple[str, str]] = {
+    "language.custom": ("Custom language", "Ng\u00f4n ng\u1eef t\u1ef1 th\u00eam"),
+    "p.lang.custom": ("Apply the standard grammar, spelling and word-order rules of {language}; do not judge it by English rules, and accept valid regional variants.", "\u00c1p d\u1ee5ng quy t\u1eafc ng\u1eef ph\u00e1p, ch\u00ednh t\u1ea3 v\u00e0 tr\u1eadt t\u1ef1 t\u1eeb chu\u1ea9n c\u1ee7a {language}; kh\u00f4ng ch\u1ea5m theo quy t\u1eafc ti\u1ebfng Anh v\u00e0 ch\u1ea5p nh\u1eadn bi\u1ebfn th\u1ec3 v\u00f9ng mi\u1ec1n h\u1ee3p l\u1ec7."),
+    "p.lang.custom_notes": ("Notes about this language from the learner: {notes}", "Ghi ch\u00fa c\u1ee7a ng\u01b0\u1eddi h\u1ecdc v\u1ec1 ng\u00f4n ng\u1eef n\u00e0y: {notes}"),
     # ------------------------------------------------------------------ general
     "app.name": ("Writing Practice", "Writing Practice"),
     "menu.open": ("Write with today's words…", "Luyện viết từ hôm nay…"),

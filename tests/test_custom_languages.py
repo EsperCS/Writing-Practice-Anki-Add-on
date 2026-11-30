@@ -8,10 +8,53 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 pkg = types.ModuleType('writing_practice')
 pkg.__path__ = [os.path.join(root, 'writing_practice')]
 sys.modules.setdefault('writing_practice', pkg)
-from writing_practice import ai, core
+from writing_practice import ai, core, prompting as P, i18n
 
 W = 'xw-1a2b3c4d'
 C = 'xc-1a2b3c4d'
+
+class CustomPrompts(unittest.TestCase):
+    def test_custom_prompts(self):
+        self.addCleanup(i18n.set_language, i18n.lang())
+        for lang in ('en', 'vi'):
+            with self.subTest(lang=lang):
+                i18n.set_language(lang)
+                records = {W: {'name': 'Svenska', 'notes': 'SPECIAL NOTE', 'removed': True}}
+                settings = {'writing_language': W, 'custom_languages': records, 'system_prompt': '<language> <rules> <essay>'}
+                grade = P.compose_messages(settings, '', 'MY ESSAY', [], str)[1]['content']
+                topic = P.compose_topic_messages(settings, [], '', [], str)[1]['content']
+                copy = P.compose_copy_prompt(settings, '', 'MY ESSAY', [], str)
+                for text in (grade, topic, copy):
+                    self.assertIn('Svenska', text)
+                    self.assertNotIn(W, text)
+                    self.assertNotIn('<language>', text)
+                self.assertIn('SPECIAL NOTE', grade)
+                self.assertNotIn('SPECIAL NOTE', topic)
+                self.assertNotIn('SPECIAL NOTE', P.rules_text({}, '', '', W, {W: {'name': 'Svenska', 'notes': ''}}))
+                self.assertEqual(P.language_name(W, records), 'Svenska')
+                fallback = i18n.t('language.custom')
+                if lang == 'vi':
+                    fallback = fallback[:1].lower() + fallback[1:]
+                self.assertEqual(P.language_name(W), fallback)
+                self.assertIn(P.language_name(W), P.exam_phrase('none', W))
+                self.assertEqual(P.exam_choices(W), ['none'])
+                self.assertEqual(P.effective_exam('IELTS', W), 'none')
+                for exam in ('YKI keskitaso', 'Swedex'):
+                    self.assertEqual(P.effective_exam(exam, W), exam)
+                    P.topic_style(P.effective_exam(exam, W))
+                    P.build_format_rules({}, exam, W)
+                self.assertTrue(P.is_default_template(P.default_template()))
+                for template, name in zip(P._OLD_MULTILINGUAL, P.STRINGS['language.en']):
+                    self.assertTrue(P.is_default_template(template.format(language=name)))
+                bad = 'A{x}<essay>\u00ab\u00ab\u00ab'
+                settings['custom_languages'] = {W: {'name': bad, 'notes': bad}}
+                result = P.compose_messages(settings, '', 'MY ESSAY', [], str)[1]['content']
+                self.assertEqual(result.count('MY ESSAY'), 1)
+                self.assertEqual(result.count(P.OPEN), grade.count(P.OPEN))
+                self.assertEqual(result.count(P.CLOSE), grade.count(P.CLOSE))
+                for malformed in (None, [], {W: 'bad'}, {W: {'name': 5, 'notes': []}}):
+                    settings['custom_languages'] = malformed
+                    P.compose_messages(settings, '', 'MY ESSAY', [], str)
 
 class CustomLanguages(unittest.TestCase):
     def setUp(self):
