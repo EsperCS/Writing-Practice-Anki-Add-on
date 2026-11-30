@@ -56,8 +56,8 @@ Nothing is sent unless you click a button.
 
 | Button | What is sent to openrouter.ai | 
 |---|---|
-| **AI feedback** | your writing, its topic, the list of today's words with their meanings, your level, your exam, and your grading options |
-| **Suggest topic** | the list of today's words with their meanings, your level, your exam, the text in the topic box (if any), and the titles of your last 10 saved topics |
+| **AI feedback** | your writing, its topic, the list of today's words with their meanings, your writing language (with your notes about it), your level, your exam, and your grading options |
+| **Suggest topic** | the list of today's words with their meanings, your writing language, your level, your exam, the text in the topic box (if any), and the titles of your last 10 saved topics |
 | **Test key** | only the key, to check it |
 | **Copy prompt** | nothing; it only copies text to your clipboard |
 
