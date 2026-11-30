@@ -794,4 +794,86 @@ i18n.set_language("en")
 assert_english("language dialog", ui.LanguageDialog(None, lang_settings))
 i18n.set_language("vi")
 
+# Language controls, history restoration and persistence.
+custom_tmp = tempfile.TemporaryDirectory()
+custom_store = core.Store(os.path.join(custom_tmp.name, "data.json"))
+custom_settings = ai.AiSettings(os.path.join(custom_tmp.name, "settings.json"))
+custom_dialog = ui.WritingDialog(None, loader_en, custom_store, {}, custom_settings, grader=grader)
+assert [custom_dialog.language_box.itemData(i) for i in range(custom_dialog.language_box.count())] == list(core.LANGUAGES)
+assert not custom_dialog.btn_lang_edit.isEnabled() and not custom_dialog.btn_lang_remove.isEnabled()
+custom_dialog.editor.setPlainText("Draft text")
+real_language_dialog = ui.LanguageDialog
+class FakeLanguageDialog:
+    accepted = True
+    def __init__(self, parent, settings, code=None):
+        self.settings, self.code = settings, code
+    def exec(self):
+        if not self.accepted:
+            return QDialog.DialogCode.Rejected
+        if self.code is None:
+            self.code = self.settings.add_language("<b>x</b>", True, "")
+        else:
+            self.settings.edit_language(self.code, "Renamed", "")
+        return QDialog.DialogCode.Accepted
+try:
+    ui.LanguageDialog = FakeLanguageDialog
+    rev = custom_dialog._language_revision
+    custom_dialog._add_language()
+    custom_code = custom_dialog.language_box.currentData()
+    assert custom_dialog.btn_lang_edit.isEnabled() and custom_dialog.btn_lang_remove.isEnabled()
+    assert custom_settings.load()["writing_language"] == custom_code and custom_dialog.editor.toPlainText() == "Draft text"
+    assert [custom_dialog.exam_box.itemText(i) for i in range(custom_dialog.exam_box.count())] == [prompting.exam_label("none")]
+    assert custom_dialog._language_revision == rev + 1
+    FakeLanguageDialog.accepted = False
+    custom_dialog._add_language()
+    assert custom_dialog._language_revision == rev + 1 and custom_dialog.language_box.currentData() == custom_code
+    FakeLanguageDialog.accepted = True
+    custom_dialog.feedback = {"overall": "kept"}
+    custom_dialog._topic_state = {"x": 1}
+    rename_submission = custom_dialog._submission()
+    custom_dialog._edit_language()
+    assert custom_dialog.language_box.currentText() == "Renamed" and custom_dialog.language_box.currentData() == custom_code
+    assert custom_dialog._language_revision == rev + 1 and custom_dialog.feedback == {"overall": "kept"} and custom_dialog._topic_state == {}
+    custom_dialog._on_graded({"overall": "renamed result"}, None, rev + 1, rename_submission)
+    assert custom_dialog.feedback == {"overall": "renamed result"}
+    assert "Renamed" in ui.AiSettingsDialog(None, custom_settings).preview_messages()[1]["content"]
+    custom_dialog._confirm_remove = lambda name: False
+    custom_dialog._remove_language()
+    assert custom_dialog.language_box.currentData() == custom_code and custom_dialog._language_revision == rev + 1
+    old_submission = custom_dialog._submission()
+    custom_dialog._confirm_remove = lambda name: True
+    custom_dialog._remove_language()
+    assert custom_dialog.language_box.currentData() == "en" and custom_settings.load()["writing_language"] == "en"
+    assert custom_dialog.language_box.findData(custom_code) == -1 and custom_dialog.editor.toPlainText() == "Draft text"
+    assert custom_store.get_draft(ui.today())["language"] == "en" and custom_dialog._language_revision == rev + 2
+    saved = custom_store.add_entry(ui.today(), "", "abc", [], 0, language=custom_code)
+    history = ui.HistoryDialog(None, custom_store, custom_settings.load()["custom_languages"])
+    assert "Renamed" in history.view.toPlainText()
+    assert " ".join(i18n.t("hist.chars", used=0, total=0, count=3).split()) in " ".join(history.view.toPlainText().split())
+    custom_settings.edit_language(custom_code, "<b>x</b>", "")
+    history = ui.HistoryDialog(None, custom_store, custom_settings.load()["custom_languages"])
+    assert "<b>x</b>" in history.view.toPlainText()
+    custom_store.set_draft(ui.today(), "", "removed draft", custom_code)
+    reopened = ui.WritingDialog(None, loader_en, custom_store, {}, custom_settings, grader=grader)
+    assert reopened.language_box.currentData() == custom_code and reopened.editor.toPlainText() == "removed draft"
+    assert custom_store.get_draft(ui.today())["language"] == custom_code
+    reopened._refresh_progress()
+    assert reopened.progress.text() == i18n.t("main.progress_chars", used=len(reopened.used), total=len(reopened.visible), goal="", words=core.count_words("removed draft", custom_code))
+    reopened_again = ui.WritingDialog(None, loader_en, custom_store, {}, custom_settings, grader=grader)
+    assert reopened_again.language_box.currentData() == custom_code
+    custom_store.add_entry(ui.today(), "", "abc", [], 0, language="cs")
+    history = ui.HistoryDialog(None, custom_store, custom_settings.load()["custom_languages"])
+    history.listing.setCurrentRow(next(i for i, e in enumerate(history.entries) if e["language"] == "cs"))
+    assert i18n.t("hist.language", language=i18n.t("language.cs")) in history.view.toPlainText()
+    custom_dialog._on_graded({"overall": "late"}, None, rev + 1, old_submission)
+    assert custom_dialog.feedback is None
+    entry = {"id": 1, "language": custom_code, "text": "Draft text", "topic": ""}
+    custom_dialog._load_history_entry(entry)
+    assert custom_dialog.language_box.currentData() == custom_code and not custom_settings.load()["custom_languages"][custom_code]["removed"]
+    assert custom_settings.load()["writing_language"] == custom_code
+    custom_dialog._load_history_entry(dict(entry, language="xw-0badc0de"))
+    assert custom_dialog.language_box.currentText() == i18n.t("language.custom")
+finally:
+    ui.LanguageDialog = real_language_dialog
+
 print("UI SMOKE OK")

@@ -45,6 +45,12 @@ from aqt.qt import (
 from . import ai, core, prompting
 from .i18n import t
 
+
+def _language_label(code, custom):
+    if code in core.LANGUAGES:
+        return t(f"language.{code}")
+    return custom.get(code, {}).get("name") or t("language.custom")
+
 USED_COLOR = QColor(46, 160, 67)  # readable on both light and dark themes
 VAR_COLOR = QColor(86, 156, 214)
 LANGUAGE_CHOICES = [("auto", None), ("en", "English"), ("vi", "Tiếng Việt")]  # languages are shown in their own name
@@ -465,7 +471,8 @@ class AiSettingsDialog(QDialog):
     def preview_messages(self) -> list[dict]:
         profile, level, exam = self.collect()
         settings = {"system_prompt": self.template.toPlainText(), "profile": profile, "level": level, "exam": exam,
-                    "writing_language": self.settings.load()["writing_language"]}
+                    "writing_language": self.settings.load()["writing_language"],
+                    "custom_languages": self.settings.load()["custom_languages"]}
         if self.preview_data is not None:
             topic, essay, items = self.preview_data()
         else:
@@ -725,7 +732,7 @@ class WritingDialog(QDialog):
         self._reload_items()
         draft = self.store.get_draft(today())
         if draft:
-            self.language_box.setCurrentIndex(self.language_box.findData(core.writing_language(draft.get("language"))))
+            self._select_language(core.writing_language(draft.get("language")))
             self.editor.blockSignals(True)
             self.topic.blockSignals(True)
             self.topic.setText(draft.get("topic", ""))
@@ -759,12 +766,18 @@ class WritingDialog(QDialog):
         language_layout = QHBoxLayout(language_tab)
         self.language_box = QComboBox()
         self.language_box.setAccessibleName(t("main.language"))
-        for code in core.LANGUAGES:
-            self.language_box.addItem(t(f"language.{code}"), code)
-        self.language_box.setCurrentIndex(self.language_box.findData(self.ai_settings.load()["writing_language"]))
+        self.btn_lang_add = QPushButton(t("lang.add"))
+        self.btn_lang_edit = QPushButton(t("lang.edit"))
+        self.btn_lang_remove = QPushButton(t("lang.remove"))
+        for button, callback in ((self.btn_lang_add, self._add_language), (self.btn_lang_edit, self._edit_language), (self.btn_lang_remove, self._remove_language)):
+            button.setAutoDefault(False)
+            button.clicked.connect(callback)
+        self._fill_languages(self.ai_settings.load()["writing_language"])
         self.language_box.currentIndexChanged.connect(self._on_language_changed)
         language_layout.addWidget(QLabel(t("main.language")))
         language_layout.addWidget(self.language_box)
+        for button in (self.btn_lang_add, self.btn_lang_edit, self.btn_lang_remove):
+            language_layout.addWidget(button)
         language_layout.addStretch(1)
         languages.addTab(language_tab, t("main.language"))
         root.addWidget(languages)
@@ -885,8 +898,60 @@ class WritingDialog(QDialog):
         for w in widgets:
             w.blockSignals(False)
 
+    def _fill_languages(self, select):
+        blocked = self.language_box.blockSignals(True)
+        self.language_box.clear()
+        custom = self.ai_settings.load()["custom_languages"]
+        for code in ai.active_languages(custom):
+            self.language_box.addItem(_language_label(code, custom), code)
+        self.language_box.setCurrentIndex(self.language_box.findData(select))
+        self.language_box.blockSignals(blocked)
+        self._language_buttons()
+
+    def _language_buttons(self):
+        enabled = core.is_custom_language(self.language_box.currentData())
+        self.btn_lang_edit.setEnabled(enabled)
+        self.btn_lang_remove.setEnabled(enabled)
+
+    def _select_language(self, code):
+        custom = self.ai_settings.load()["custom_languages"]
+        if core.is_custom_language(code) and code not in ai.active_languages(custom):
+            self.ai_settings.restore_language(code, t("language.custom"))
+        if self.language_box.findData(code) < 0:
+            self._fill_languages(self.language_box.currentData())
+        self.language_box.setCurrentIndex(self.language_box.findData(code))
+
+    def _add_language(self):
+        dialog = LanguageDialog(self, self.ai_settings)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._fill_languages(dialog.code)
+            self._on_language_changed()
+
+    def _edit_language(self):
+        code = self.language_box.currentData()
+        dialog = LanguageDialog(self, self.ai_settings, code)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._fill_languages(code)
+            self._topic_state = {}
+
+    def _confirm_remove(self, name):
+        box = QMessageBox(self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setWindowTitle(t("lang.remove_title"))
+        box.setText(t("lang.remove_q", name=name))
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def _remove_language(self):
+        code = self.language_box.currentData()
+        if self._confirm_remove(_language_label(code, self.ai_settings.load()["custom_languages"])):
+            self.ai_settings.remove_language(code)
+            self._fill_languages("en")
+            self._on_language_changed()
+
     def _on_language_changed(self, *_args) -> None:
         language = self.language_box.currentData()
+        self._language_buttons()
         self._language_revision += 1
         self.ai_settings.update(writing_language=language)
         self._topic_state = {}
@@ -990,7 +1055,7 @@ class WritingDialog(QDialog):
         language = self.language_box.currentData()
         words = core.count_words(self.editor.toPlainText(), language)
         goal = t("main.goal", done=len(self.targets & self.used), total=len(self.targets)) if self.targets else ""
-        key = "main.progress_chars" if language in ("ja", "zh") else "main.progress"
+        key = "main.progress_chars" if core.counts_characters(language) else "main.progress"
         self.progress.setText(t(key, used=len(self.used), total=len(self.visible), goal=goal, words=words))
 
     def _show_full_meaning(self, row: int, _col: int) -> None:
@@ -1134,7 +1199,7 @@ class WritingDialog(QDialog):
         self.progress.setText(self.progress.text() + t("main.saved"))
 
     def _open_history(self) -> None:
-        dialog = HistoryDialog(self, self.store)
+        dialog = HistoryDialog(self, self.store, self.ai_settings.load()["custom_languages"])
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.chosen:
             if self.dirty and self.editor.toPlainText().strip():
                 if QMessageBox.question(self, t("main.history"), t("main.replace_draft")) != QMessageBox.StandardButton.Yes:
@@ -1144,9 +1209,10 @@ class WritingDialog(QDialog):
     def _load_history_entry(self, entry: dict) -> None:
         self._language_revision += 1
         language = core.writing_language(entry.get("language"))
-        self.language_box.blockSignals(True)
-        self.language_box.setCurrentIndex(self.language_box.findData(language))
-        self.language_box.blockSignals(False)
+        blocked = self.language_box.blockSignals(True)
+        self._select_language(language)
+        self.language_box.blockSignals(blocked)
+        self._language_buttons()
         self.ai_settings.update(writing_language=language)
         self._sync_style_bar()
         self.topic.setText(entry.get("topic", ""))
@@ -1172,9 +1238,10 @@ class WritingDialog(QDialog):
 
 
 class HistoryDialog(QDialog):
-    def __init__(self, parent, store):
+    def __init__(self, parent, store, custom=None):
         super().__init__(parent)
         self.store = store
+        self.custom = custom or {}
         self.chosen = None
         self.setWindowTitle(t("hist.title"))
         self.resize(820, 560)
@@ -1221,10 +1288,10 @@ class HistoryDialog(QDialog):
         esc = html.escape
         head = t("hist.head", used=len(e.get("used", [])), total=e.get("total", 0), words=e.get("words", 0))
         language = core.writing_language(e.get("language"))
-        if language in ("ja", "zh"):
+        if core.counts_characters(language):
             head = t("hist.chars", used=len(e.get("used", [])), total=e.get("total", 0),
                      count=core.count_words(e.get("text", ""), language))
-        head += " · " + t("hist.language", language=t(f"language.{language}"))
+        head += " · " + t("hist.language", language=_language_label(language, self.custom))
         used = esc(", ".join(e.get("used", [])))
         body = esc(e.get("text", "")).replace("\n", "<br>")
         out = f"<p><small>{esc(head)}<br>{used}</small></p><p>{body}</p>"
