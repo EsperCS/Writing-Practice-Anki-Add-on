@@ -115,6 +115,15 @@ class StoreTests(unittest.TestCase):
         self.store.clear_draft()
         self.assertEqual(self.store.get_draft("2026-11-22"), {})
 
+    def test_entries_saved_in_the_same_millisecond_get_distinct_ids(self):
+        from unittest import mock
+        with mock.patch.object(core.time, "time", return_value=1000.0):
+            a = self.store.add_entry("d", "a", "one", [], 0)
+            b = self.store.add_entry("d", "b", "two", [], 0)
+        self.assertGreater(b["id"], a["id"])
+        self.store.delete_entry(a["id"])
+        self.assertEqual([e["topic"] for e in self.store.entries()], ["b"])
+
     def test_entries_newest_first_and_delete(self):
         a = self.store.add_entry("2026-11-21", "a", "one two", ["x"], 3)
         b = self.store.add_entry("2026-11-22", "b", "three", [], 3)

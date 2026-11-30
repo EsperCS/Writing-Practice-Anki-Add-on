@@ -357,8 +357,9 @@ class Store:
         self, day: str, topic: str, text: str, used: list[str], total: int, feedback: dict | None = None,
         language: str = "en", graded_text: str | None = None,
     ) -> dict:
+        data = self._load()
         entry = {
-            "id": int(time.time() * 1000),
+            "id": max([int(time.time() * 1000), *(e["id"] + 1 for e in data["entries"] if isinstance(e.get("id"), int))]),
             "day": day,
             "topic": topic,
             "text": text,
@@ -371,7 +372,6 @@ class Store:
             entry["feedback"] = feedback
         if graded_text is not None:
             entry["graded_text"] = graded_text
-        data = self._load()
         data["entries"].append(entry)
         self._save(data)
         return entry
