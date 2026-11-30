@@ -362,7 +362,7 @@ assert settings.load()["profile"]["scoring"] == "overall"  # other settings surv
 import re  # noqa: E402
 
 from aqt.qt import (  # noqa: E402
-    QAbstractButton, QComboBox, QDialog, QLabel, QLineEdit, QPlainTextEdit, QTabWidget, QTableWidget, QTextBrowser, QWidget,
+    QAbstractButton, QComboBox, QDialog, QLabel, QLineEdit, QPlainTextEdit, QTabWidget, QTableWidget, QTextBrowser, QWidget, Qt,
 )
 
 VIET = re.compile("[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", re.I)
@@ -743,5 +743,55 @@ try:
     assert len(topic_calls) == count + 2
 finally:
     ui.TopicDialog = RealTopicDialog
+
+# Custom language dialog validation and persistence.
+lang_tmp = tempfile.TemporaryDirectory()
+lang_settings = ai.AiSettings(os.path.join(lang_tmp.name, "settings.json"))
+dlg = ui.LanguageDialog(None, lang_settings)
+dlg.btn_ok.click()
+assert dlg.result() != QDialog.DialogCode.Accepted
+assert dlg.error.text() == i18n.t("lang.err.empty")
+assert lang_settings.load()["custom_languages"] == {}
+assert dlg.error.textFormat() == Qt.TextFormat.PlainText
+dlg.name.setText("Svenska")
+dlg.unit.setCurrentIndex(dlg.unit.findData(True))
+dlg.notes.setPlainText("n")
+dlg.btn_ok.click()
+assert dlg.result() == QDialog.DialogCode.Accepted and dlg.code.startswith("xc-")
+code = dlg.code
+assert lang_settings.load()["custom_languages"][code] == {"name": "Svenska", "notes": "n", "removed": False}
+duplicate = ui.LanguageDialog(None, lang_settings)
+duplicate.name.setText("svenska")
+duplicate.btn_ok.click()
+assert duplicate.error.text() == i18n.t("lang.err.duplicate")
+assert len(lang_settings.load()["custom_languages"]) == 1
+duplicate.name.setText("Other")
+duplicate.btn_ok.click()
+assert duplicate.result() == QDialog.DialogCode.Accepted
+edit = ui.LanguageDialog(None, lang_settings, code)
+assert edit.name.text() == "Svenska" and edit.notes.toPlainText() == "n"
+assert edit.unit.currentData() is True and not edit.unit.isEnabled()
+edit.name.setText("SVENSKA")
+edit.btn_ok.click()
+assert edit.result() == QDialog.DialogCode.Accepted and edit.code == code
+before = lang_settings.load()["custom_languages"]
+edit_duplicate = ui.LanguageDialog(None, lang_settings, code)
+edit_duplicate.name.setText("Other")
+edit_duplicate.btn_ok.click()
+assert edit_duplicate.error.text() == i18n.t("lang.err.duplicate")
+assert lang_settings.load()["custom_languages"] == before
+rejected = ui.LanguageDialog(None, lang_settings)
+rejected.name.setText("Discarded")
+rejected.reject()
+assert lang_settings.load()["custom_languages"] == before
+for n in range(28):
+    lang_settings.add_language(f"Language {n}", False, "")
+limit = ui.LanguageDialog(None, lang_settings)
+limit.name.setText("One too many")
+limit.btn_ok.click()
+assert limit.error.text() == i18n.t("lang.err.limit")
+i18n.set_language("en")
+assert_english("language dialog", ui.LanguageDialog(None, lang_settings))
+i18n.set_language("vi")
 
 print("UI SMOKE OK")

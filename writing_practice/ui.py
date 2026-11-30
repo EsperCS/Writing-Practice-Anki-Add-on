@@ -631,6 +631,61 @@ class TopicDialog(QDialog):
 # ---------------------------------------------------------------- main dialog
 
 
+class LanguageDialog(QDialog):
+    def __init__(self, parent, settings, code=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.code = code
+        self.setWindowTitle(t("lang.title_edit") if code else t("lang.title_add"))
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit()
+        self.name.setMaxLength(40)
+        self.unit = QComboBox()
+        self.unit.addItem(t("lang.unit_words"), False)
+        self.unit.addItem(t("lang.unit_chars"), True)
+        self.notes = QPlainTextEdit()
+        self.notes.setPlaceholderText(t("lang.notes_ph"))
+        if code is not None:
+            record = settings.load()["custom_languages"][code]
+            self.name.setText(record["name"])
+            self.notes.setPlainText(record["notes"])
+            self.unit.setCurrentIndex(self.unit.findData(code.startswith("xc-")))
+            self.unit.setEnabled(False)
+        form.addRow(t("lang.name"), self.name)
+        form.addRow(t("lang.unit"), self.unit)
+        form.addRow(t("lang.notes"), self.notes)
+        layout.addLayout(form)
+        note = QLabel(t("lang.note"))
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.error = QLabel()
+        self.error.setTextFormat(Qt.TextFormat.PlainText)
+        self.error.setWordWrap(True)
+        layout.addWidget(self.error)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton(t("set.cancel"))
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        self.btn_ok = QPushButton(t("lang.ok"))
+        self.btn_ok.setDefault(True)
+        self.btn_ok.clicked.connect(self._submit)
+        buttons.addWidget(self.btn_ok)
+        layout.addLayout(buttons)
+
+    def _submit(self):
+        try:
+            if self.code is None:
+                self.code = self.settings.add_language(self.name.text(), self.unit.currentData(), self.notes.toPlainText())
+            else:
+                self.settings.edit_language(self.code, self.name.text(), self.notes.toPlainText())
+        except ai.LanguageError as exc:
+            self.error.setText(t(f"lang.err.{exc.kind}"))
+            return
+        self.accept()
+
+
 class WritingDialog(QDialog):
     """Left: today's vocabulary table. Right: topic + writing box with live word tracking + AI feedback."""
 
