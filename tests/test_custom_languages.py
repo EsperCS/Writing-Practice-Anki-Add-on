@@ -14,6 +14,11 @@ W = 'xw-1a2b3c4d'
 C = 'xc-1a2b3c4d'
 
 class CustomPrompts(unittest.TestCase):
+    def test_removing_one_fence_cannot_forge_another(self):
+        for text in ('««»»»«', '»»«««»'):
+            self.assertNotIn(P.OPEN, P._scrub(text))
+            self.assertNotIn(P.CLOSE, P._scrub(text))
+
     def test_custom_prompts(self):
         self.addCleanup(i18n.set_language, i18n.lang())
         for lang in ('en', 'vi'):

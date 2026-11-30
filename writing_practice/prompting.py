@@ -436,7 +436,10 @@ def _one_line(s, limit: int) -> str:
 
 def _scrub(s: str) -> str:
     """Student text must not be able to close or forge a data fence."""
-    return (s or "").replace(OPEN, "").replace(CLOSE, "")
+    s = s or ""
+    while OPEN in s or CLOSE in s:  # removing one marker can join the halves of another
+        s = s.replace(OPEN, "").replace(CLOSE, "")
+    return s
 
 
 def _fence(s: str) -> str:
