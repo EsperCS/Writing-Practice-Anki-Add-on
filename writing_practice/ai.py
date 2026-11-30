@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import secrets
 import socket
 import unicodedata
 import urllib.error
@@ -38,8 +39,50 @@ class AiError(Exception):
 
 _SETTING_KEYS = (
     "api_key", "model", "system_prompt", "profile", "level", "exam", "preset", "user_presets",
-    "ui_language", "field_map", "writing_language", "exams",
+    "ui_language", "field_map", "writing_language", "exams", "custom_languages",
 )
+
+
+class LanguageError(ValueError):
+    def __init__(self, kind):
+        super().__init__(kind)
+        self.kind = kind
+
+
+def _clean_text(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(''.join(' ' if unicodedata.category(c).startswith('C') else c for c in value).split())[:limit].strip()
+
+
+def _clean_custom(raw):
+    out = {}
+    for code, record in (raw if isinstance(raw, dict) else {}).items():
+        if not core.is_custom_language(code) or not isinstance(record, dict):
+            continue
+        name = _clean_text(record.get('name'), 40)
+        if name:
+            out[code] = {'name': name, 'notes': _clean_text(record.get('notes'), 300),
+                         'removed': record.get('removed') if isinstance(record.get('removed'), bool) else False}
+    return out
+
+
+def active_languages(custom):
+    custom = _clean_custom(custom)
+    return list(core.LANGUAGES) + sorted((k for k, v in custom.items() if not v['removed']), key=lambda k: custom[k]['name'].casefold())
+
+
+def _name_key(name):
+    return unicodedata.normalize('NFC', name).casefold()
+
+
+def _builtin_names():
+    from .strings import STRINGS
+    return {_name_key(name) for code in core.LANGUAGES for name in STRINGS['language.' + code]}
+
+
+def _active_language(value, custom):
+    return value if isinstance(value, str) and (value in core.LANGUAGES or (value in custom and not custom[value]['removed'])) else 'en'
 
 
 def _clean_field_map(raw) -> dict:
@@ -75,10 +118,11 @@ class AiSettings:
         profile = prompting.clean_profile(d["profile"]) if "profile" in d else base["profile"]
         level = prompting.level_code(d.get("level") or base["level"])  # also migrates old Vietnamese labels
         raw_exams = d.get("exams") if isinstance(d.get("exams"), dict) else {}
-        exams = {k: prompting.exam_code(v) for k, v in raw_exams.items() if k in core.LANGUAGES and isinstance(v, str)}
+        exams = {k: prompting.exam_code(v) for k, v in raw_exams.items() if core.is_language(k) and isinstance(v, str)}
         if "en" not in exams:
             exams["en"] = prompting.exam_code(d.get("exam") or base["exam"])
-        writing_language = core.writing_language(d.get("writing_language"))
+        custom = _clean_custom(d.get('custom_languages'))
+        writing_language = _active_language(d.get("writing_language"), custom)
         exam = exams.get(writing_language, prompting.EXAM_NONE)
         ui_language = d.get("ui_language")
         return {
@@ -94,6 +138,7 @@ class AiSettings:
             "ui_language": ui_language if ui_language in ("auto", "en", "vi") else "auto",
             "writing_language": writing_language,
             "field_map": _clean_field_map(d.get("field_map")),
+            "custom_languages": custom,
         }
 
     def update(self, **fields) -> None:
@@ -102,6 +147,10 @@ class AiSettings:
         if unknown:
             raise ValueError(f"unknown settings: {sorted(unknown)}")
         data = self._raw()
+        custom = _clean_custom(fields.get('custom_languages', data.get('custom_languages')))
+        data['custom_languages'] = custom
+        if 'custom_languages' in fields:
+            fields['custom_languages'] = custom
         if "api_key" in fields:
             fields["api_key"] = str(fields["api_key"]).strip()
         if "model" in fields:
@@ -116,10 +165,10 @@ class AiSettings:
             fields["level"] = prompting.level_code(fields["level"])
         if "exam" in fields or "exams" in fields:
             source = fields.pop("exams", self.load()["exams"])
-            exams = {k: prompting.exam_code(v) for k, v in source.items() if k in core.LANGUAGES and isinstance(v, str)} if isinstance(source, dict) else {}
+            exams = {k: prompting.exam_code(v) for k, v in source.items() if core.is_language(k) and isinstance(v, str)} if isinstance(source, dict) else {}
             if "exam" in fields:
                 exam = prompting.exam_code(fields.pop("exam"))
-                language = core.writing_language(fields.get("writing_language", data.get("writing_language")))
+                language = _active_language(fields.get("writing_language", data.get("writing_language")), custom)
                 exams[language] = exam
                 if language == "en":
                     fields["exam"] = exam
@@ -127,20 +176,77 @@ class AiSettings:
         if "user_presets" in fields:
             fields["user_presets"] = {
                 n: prompting.clean_preset(p)
-                for n, p in fields["user_presets"].items()
-                if n.strip() and not prompting.is_reserved_name(n)
+                for n, p in (fields["user_presets"] if isinstance(fields["user_presets"], dict) else {}).items()
+                if isinstance(n, str) and n.strip() and not prompting.is_reserved_name(n)
             }
         if "ui_language" in fields and fields["ui_language"] not in ("auto", "en", "vi"):
             fields["ui_language"] = "auto"
         if "field_map" in fields:
             fields["field_map"] = _clean_field_map(fields["field_map"])
         if "writing_language" in fields:
-            fields["writing_language"] = core.writing_language(fields["writing_language"])
+            fields["writing_language"] = _active_language(fields["writing_language"], custom)
         data.update(fields)
         core.write_json_atomic(self.path, data)
 
     def has_key(self) -> bool:
         return bool(self.load()["api_key"])
+
+    def _check_name(self, name, custom, exclude=None):
+        name = _clean_text(name, 40)
+        if not name:
+            raise LanguageError('empty')
+        key = _name_key(name)
+        if key in _builtin_names() or any(k != exclude and not v['removed'] and _name_key(v['name']) == key for k, v in custom.items()):
+            raise LanguageError('duplicate')
+        return name
+
+    def add_language(self, name, by_characters=False, notes=''):
+        custom = self.load()['custom_languages']
+        name = self._check_name(name, custom)
+        if sum(not v['removed'] for v in custom.values()) >= 30:
+            raise LanguageError('limit')
+        prefix = 'xc-' if by_characters else 'xw-'
+        code = next ( (k for k, v in custom.items() if v['removed'] and k.startswith(prefix) and _name_key(v['name']) == _name_key(name)), None)
+        if code is None:
+            code = prefix + secrets.token_hex(4)
+            while code in custom:
+                code = prefix + secrets.token_hex(4)
+        custom[code] = {'name': name, 'notes': _clean_text(notes, 300), 'removed': False}
+        self.update(custom_languages=custom)
+        return code
+
+    def edit_language(self, code, name, notes):
+        custom = self.load()['custom_languages']
+        if code not in custom:
+            return
+        custom[code].update(name=self._check_name(name, custom, code), notes=_clean_text(notes, 300))
+        self.update(custom_languages=custom)
+
+    def remove_language(self, code):
+        custom = self.load()['custom_languages']
+        if code in custom:
+            custom[code]['removed'] = True
+            self.update(custom_languages=custom)
+
+    def restore_language(self, code, fallback_name):
+        if not core.is_custom_language(code):
+            return
+        custom = self.load()['custom_languages']
+        record = custom.get(code, {'name': _clean_text(fallback_name, 40) or 'Custom language', 'notes': '', 'removed': True})
+        base = record['name']
+        name = base
+        i = 2
+        while True:
+            try:
+                self._check_name(name, custom, code)
+                break
+            except LanguageError:
+                suffix = ' ' + str(i)
+                name = base[:40-len(suffix)].rstrip() + suffix
+                i += 1
+        record.update(name=name, removed=False)
+        custom[code] = record
+        self.update(custom_languages=custom)
 
 
 # ------------------------------------------------------------------ prompt building

@@ -14,8 +14,20 @@ from typing import Iterable
 LANGUAGES = ("en", "cs", "fi", "it", "ja", "fr", "zh", "ko", "ru", "vi")
 
 
+def is_custom_language(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"x[wc]-[0-9a-f]{8}", value) is not None
+
+
+def is_language(value) -> bool:
+    return isinstance(value, str) and (value in LANGUAGES or is_custom_language(value))
+
+
 def writing_language(value) -> str:
-    return value if isinstance(value, str) and value in LANGUAGES else "en"
+    return value if is_language(value) else "en"
+
+
+def counts_characters(language: str) -> bool:
+    return language in ("ja", "zh") or (is_custom_language(language) and language.startswith("xc-"))
 
 # ---------------------------------------------------------------- text cleanup
 
@@ -214,7 +226,16 @@ def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> s
                     continue
                 pattern = (finnish_pattern(part) if language == "fi" and re.fullmatch(r"[^\W\d_]+", part)
                            else re.escape(part).replace(r"\ ", r"\s+"))
-                if language not in ("ja", "zh"):
+                if is_custom_language(language) and not counts_characters(language):
+                    def wordchar(c):
+                        return c.isalnum() or c == "_" or unicodedata.category(c).startswith("M") or c in "\u200c\u200d"
+                    if any((m.start() == 0 or not wordchar(text[m.start()-1])) and
+                           (m.end() == len(text) or not wordchar(text[m.end()]))
+                           for m in re.finditer(pattern, text)):
+                        result.add(item.nid)
+                        break
+                    continue
+                if not counts_characters(language):
                     pattern = r"(?<!\w)" + pattern + r"(?!\w)"
                 if re.search(pattern, text):
                     result.add(item.nid)
@@ -228,8 +249,10 @@ def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> s
 
 def count_words(text: str, language: str = "en") -> int:
     text = text or ""
-    if language in ("ja", "zh"):
-        return sum(not char.isspace() for char in text)
+    if counts_characters(language):
+        return sum(not char.isspace() and (not is_custom_language(language) or not unicodedata.category(char).startswith("M")) for char in text)
+    if is_custom_language(language):
+        return sum(any(c.isalnum() for c in chunk) for chunk in text.split())
     if writing_language(language) != "en":
         return len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", text, re.UNICODE))
     return len(_WORD.findall(text))
