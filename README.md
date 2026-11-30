@@ -11,14 +11,14 @@ Reviewing a card proves you *recognise* a word. Using it in a sentence is what m
 ## Features
 
 - **Today's words, one click away.** When you leave the review screen (or any time with **Tools → Write with today's words…** / `Ctrl+Alt+W`), you get a table of the notes you reviewed today. Filter by deck, or show only cards you saw for the first time today.
-- **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); other languages use exact forms, with limited Czech ending matching.
+- **Live word tracking.** Words you use are ticked as you type. English matching includes inflected forms (`analyze` → `analyzed`) and separable phrases (`give sb up` → `gave it up`); other languages use exact forms, with limited Czech and Finnish ending matching.
 - **Topic ideas.** Not sure what to write about? **Suggest topic** proposes four topics built around your words, shaped by your level and exam. Choosing one marks 4–6 target words with 🎯.
 - **AI feedback (optional, bring your own key).** Vocabulary used correctly or wrongly, grammar corrections quoted from your text, a natural rewrite, and words worth trying next. Optionally an *estimated* exam score or CEFR level.
 - **Fully customisable.** Strictness, scoring, level of detail, which parts to show, custom instructions, built-in and personal grading styles, and an editable prompt with variables.
 - **No API key? No problem.** **Copy prompt** copies a ready-to-paste prompt (your words, topic and writing included) for ChatGPT, Gemini, Claude or any other chatbot.
 - **Your history.** Save your writings and read them again, with the AI feedback, under **Past writings**.
 - **Read-only.** It never edits your cards or touches your review schedule.
-- **Nine writing languages.** Choose English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, or Vietnamese in the writing window. The English/Vietnamese interface and feedback language are independent of your writing language.
+- **Ten writing languages.** Choose English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, Vietnamese, or Finnish in the writing window, or add your own. The English/Vietnamese interface and feedback language are independent of your writing language.
 
 ## Install
 
@@ -83,7 +83,7 @@ Under **AI settings → Grading options** you can set:
 
 Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach); IELTS exam is hidden outside English. Each language remembers its own exam. Adjust the options and **Save as new style…** to keep your own.
 
-Available exams: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency. JLPT and TOPIK I have no writing section, so only a level estimate is given.
+Available exams: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency; Finnish — YKI. JLPT and TOPIK I have no writing section, so only a level estimate is given.
 
 ![Grading options](docs/images/settings-grading.png)
 
@@ -116,12 +116,17 @@ By default the first field of a note is the word and the second is its meaning, 
 
 ## Language
 
-Choose your writing language in the writing window: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, or Vietnamese. The writing, feedback and interface languages are independent. The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**.
+Choose your writing language in the writing window: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, Vietnamese, or Finnish. The writing, feedback and interface languages are independent. The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**.
+
+### Add your own language
+
+Use the buttons next to the writing-language box to add, edit or remove a language. Enter its name, choose a counting unit and optionally add notes for the AI. You can type any exam name. You can add up to 30 languages. The counting unit cannot be changed later. Removing a language keeps its writings.
 
 ## Limitations
 
-- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. Other languages match exact Unicode forms without regard to case, rather than identifying inflections. Japanese and Chinese matches may occur inside longer words.
+- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. Other languages match exact Unicode forms without regard to case, except for the limited Czech and Finnish endings below. Custom languages match exact forms only. Turkish dotted and dotless i is not handled. Japanese and Chinese matches may occur inside longer words.
 - Czech also tolerates one common ending (`hrad` → `hradu`, `kniha` → `knihu`), but can tick unrelated words (`park` / `parka`) and misses stem changes (`kniha` → `knize`, `psát` → `píšu`, `dům` → `domu`). A tick only means the word appears, not that it was used correctly.
+- Finnish matching covers common endings, but can tick homographs and misses stem changes such as `katu` → `kadun` and `vesi` → `veden`.
 - Japanese and Chinese writing progress is measured in non-whitespace characters rather than words.
 - Corrections that do not quote your text are hidden (Unicode and whitespace differences are tolerated). If none can be verified, the feedback shows **No verified corrections**.
 - Free AI models can be slow, unavailable, or wrong. Read the feedback critically.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Added Finnish writing practice, including YKI and limited matching of common endings.
+- Add, edit and remove your own writing languages, with a choice of counting unit and optional AI notes.
+- Fixed writings saved in the same millisecond sharing an ID, which caused deleting one to delete both.
+- Student text can no longer rebuild the data-fence markers.
+
 ## 1.1.0
 
 - Choose from nine writing languages: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian and Vietnamese. Writing, feedback and English/Vietnamese interface languages are independent.
