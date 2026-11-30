@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from .i18n import t
 from .strings import STRINGS
 
-LANGUAGE_NAMES = {"en": "English", "cs": "Czech", "it": "Italian", "ja": "Japanese", "fr": "French",
+LANGUAGE_NAMES = {"en": "English", "cs": "Czech", "fi": "Finnish", "it": "Italian", "ja": "Japanese", "fr": "French",
                   "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese"}
 
 VARIABLES = ("vocabs", "essay", "topic", "level", "exam", "rules", "language")
@@ -37,6 +37,7 @@ EXAM_NONE = "none"
 EXAMS_BY_LANGUAGE = {
     "en": ("IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"),
     "cs": ("CCE", "Trvalý pobyt A2", "Občanství B1"),
+    "fi": ("YKI perustaso", "YKI keskitaso", "YKI ylin taso"),
     "it": ("CILS", "CELI", "PLIDA"), "ja": ("EJU", "J.TEST", "JLPT"),
     "fr": ("DELF/DALF", "TCF", "TEF"), "zh": ("HSK", "TOCFL"),
     "ko": ("TOPIK II", "TOPIK I"), "ru": ("TORFL",), "vi": ("Vietnamese proficiency",),
@@ -85,6 +86,7 @@ _EXAMS = {
     "cambridge": ("en", "cambridge", ("Content", "Communicative Achievement", "Organisation", "Language"), False),
     "cce": ("cs", "cce", None, False), "trvalý pobyt": ("cs", "trvaly", None, False),
     "občanství": ("cs", "obcanstvi", None, False),
+    "yki": ("fi", "yki", None, False),
     "cils": ("it", "cils", None, False), "celi": ("it", "celi", None, False), "plida": ("it", "plida", None, False),
     "eju": ("ja", "eju", None, False), "j.test": ("ja", "jtest", None, False), "jlpt": ("ja", "jlpt", None, True),
     "delf": ("fr", "delf", None, False), "dalf": ("fr", "delf", None, False), "tcf": ("fr", "tcf", None, False), "tef": ("fr", "tef", None, False),
@@ -100,7 +102,7 @@ def _exam_match(exam: str):
     if "трки" in text:
         return _EXAMS["torfl"]
     for match, info in _EXAMS.items():
-        if (re.search(r"\btef\b", text) if match == "tef" else match in text):
+        if (re.search(r"\b" + match + r"\b", text) if match in ("tef", "yki") else match in text):
             return info
     return None
 

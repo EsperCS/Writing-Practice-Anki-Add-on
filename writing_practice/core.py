@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable
 
-LANGUAGES = ("en", "cs", "it", "ja", "fr", "zh", "ko", "ru", "vi")
+LANGUAGES = ("en", "cs", "fi", "it", "ja", "fr", "zh", "ko", "ru", "vi")
 
 
 def writing_language(value) -> str:
@@ -166,6 +166,35 @@ def czech_stem(token: str) -> str:
     return token
 
 
+_FI_A = "[aä]"
+_FI_CLITIC = f"(?:kin|k{_FI_A}{_FI_A}n|k[oö]|h{_FI_A}n|p{_FI_A}s?)?"
+_FI_CASE = f"n|t|{_FI_A}|ss{_FI_A}|st{_FI_A}|ll{_FI_A}|lt{_FI_A}|lle|ksi|n{_FI_A}|tt{_FI_A}"
+_FI_OBLIQUE = f"ss{_FI_A}|st{_FI_A}|ll{_FI_A}|lt{_FI_A}|lle|ksi|n{_FI_A}"
+_FI_TAIL = f"(?:ni|si|ns{_FI_A}|mme|nne|{_FI_A}n)?" + _FI_CLITIC
+_FI_VOWELS = "aeiouyäö"
+
+
+def finnish_pattern(word: str) -> str:
+    if len(word) < 4:
+        return re.escape(word)
+    endings = [_FI_CASE]
+    if word[-1] in _FI_VOWELS:
+        endings.append(re.escape(word[-1]) + "n")
+    endings.append(f"i(?:{_FI_OBLIQUE}|tt{_FI_A}|hin)")
+    if word[-1] in "ouöy":
+        endings.append(f"j(?:{_FI_A}|en)")
+    forms = [re.escape(word) + "(?:" + "|".join(endings) + ")?" + _FI_TAIL]
+    if len(word) >= 6 and word.endswith("nen"):
+        forms.append(re.escape(word[:-3] + "s") + f"(?:t{_FI_A}|ten|e(?:{_FI_CASE}|en)|i(?:{_FI_A}|{_FI_OBLIQUE}|in))" + _FI_TAIL)
+    if len(word) >= 5 and word[-1] in "aä" and word[-2] in _FI_VOWELS:
+        s = word[:-1]
+        verb = ["n", "t", "mme", "tte", f"v{_FI_A}t", re.escape(s[-1]), "n[uy]t"]
+        if s[-1] in "ouöy":
+            verb.append(f"i(?:n|t|mme|tte|v{_FI_A}t)?")
+        forms.append(re.escape(s) + "(?:" + "|".join(verb) + ")" + _FI_CLITIC)
+    return "(?:" + "|".join(forms) + ")"
+
+
 def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> set[int]:
     """Return the nids of items whose headword (or a variant) appears in `text`."""
     if writing_language(language) != "en":
@@ -183,7 +212,8 @@ def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> s
                         result.add(item.nid)
                         break
                     continue
-                pattern = re.escape(part).replace(r"\ ", r"\s+")
+                pattern = (finnish_pattern(part) if language == "fi" and re.fullmatch(r"[^\W\d_]+", part)
+                           else re.escape(part).replace(r"\ ", r"\s+"))
                 if language not in ("ja", "zh"):
                     pattern = r"(?<!\w)" + pattern + r"(?!\w)"
                 if re.search(pattern, text):

@@ -29,6 +29,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     ),
     "language.en": ("English", "Tiếng Anh"),
     "language.cs": ("Czech", "Tiếng Séc"),
+    "language.fi": ("Finnish", "Tiếng Phần Lan"),
     "language.it": ("Italian", "Tiếng Ý"),
     "language.ja": ("Japanese", "Tiếng Nhật"),
     "language.fr": ("French", "Tiếng Pháp"),
@@ -114,6 +115,8 @@ STRINGS: dict[str, tuple[str, str]] = {
     # sample data for the prompt preview when nothing has been written
     "sample.topic": ("My last weekend", "My last weekend"),
     "sample.topic_cs": ("Můj minulý víkend", "Můj minulý víkend"),
+    "sample.topic_fi": ("Viime viikonloppuni", "Viime viikonloppuni"),
+    "sample.essay_fi": ("Viime viikonloppuna kävin puistossa. Sää oli kaunis. Tapasin ystäväni ja joimme kahvia.", "Viime viikonloppuna kävin puistossa. Sää oli kaunis. Tapasin ystäväni ja joimme kahvia."),
     "sample.essay_cs": (
         "Minulý týden jsem byl v Praze s moje kamarádi. Navštívili jsme staré město a jedli dobré jídlo. "
         "Počasí bylo krásné, ale večer začalo pršet. Rád bych se tam vrátil, protože město má zajímavou historii.",
@@ -385,6 +388,8 @@ STRINGS: dict[str, tuple[str, str]] = {
     "p.exam.vstep": ("VSTEP Writing 0–10", "VSTEP Writing 0–10"),
     "p.exam.cambridge": ("0–5 for each criterion (Cambridge)", "thang 0–5 cho mỗi tiêu chí (Cambridge)"),
     "p.exam.cce": ("the official CCE writing (Psaní) scale for the learner's level, A1–C1 (state it)", "thang điểm viết CCE (Psaní) chính thức phù hợp với trình độ A1–C1 của người học (ghi rõ thang điểm)"),
+    "p.exam.yki": ("YKI writing (Kirjoittaminen) grades 1-6: perustaso 1-2 = A1-A2, keskitaso 3-4 = B1-B2, ylin taso 5-6 = C1-C2", "thang viết YKI (Kirjoittaminen) bậc 1-6: perustaso 1-2 = A1-A2, keskitaso 3-4 = B1-B2, ylin taso 5-6 = C1-C2"),
+    "p.topic.style.yki": ("a short message, an email or formal notice, or an opinion text on everyday, work and social topics, matching the YKI level.", "tin nhắn ngắn, email hoặc văn bản trang trọng, hay bài nêu ý kiến về đời sống, công việc và xã hội, phù hợp cấp YKI."),
     "p.exam.trvaly": ("the official writing part of the Czech exam for permanent residence, level A2 (state it)", "thang điểm phần viết chính thức của kỳ thi định cư Séc trình độ A2 (ghi rõ thang điểm)"),
     "p.exam.obcanstvi": ("the official writing part of the Czech exam for citizenship, level B1 (state it)", "thang điểm phần viết chính thức của kỳ thi quốc tịch Séc trình độ B1 (ghi rõ thang điểm)"),
     "p.exam.cils": ("the official CILS writing (Produzione scritta) scale for the learner's level (state it)", "thang điểm viết CILS (Produzione scritta) chính thức phù hợp với trình độ người học (ghi rõ thang điểm)"),
@@ -430,6 +435,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "p.crit.4": ("Grammar", "Ngữ pháp"),
     "p.lang.en": ("Check articles, tense, agreement, prepositions and collocations; accept standard regional variants.", "Kiểm tra mạo từ, thì, sự hòa hợp, giới từ và cách kết hợp từ; chấp nhận các biến thể vùng miền chuẩn."),
     "p.lang.cs": ("Check case government, agreement, aspect, clitic placement and diacritics; accept valid flexible word order.", "Kiểm tra cách (pád) mà động từ và giới từ đòi hỏi, sự hòa hợp, thể động từ, vị trí các từ ngắn phải đứng thứ hai trong câu (clitic) và dấu; chấp nhận trật tự từ linh hoạt nếu đúng."),
+    "p.lang.fi": ("Check case endings, consonant gradation, vowel harmony, verb person agreement and object case (partitive/accusative); accept flexible word order, omitted first/second-person subject pronouns and spoken forms where the context is informal.", "Kiểm tra đuôi cách, biến đổi phụ âm (astevaihtelu), hòa hợp nguyên âm, chia động từ theo ngôi và cách của tân ngữ (partitiivi/akkusatiivi); chấp nhận trật tự từ linh hoạt, lược đại từ chủ ngữ và dạng khẩu ngữ khi ngữ cảnh thân mật."),
     "p.lang.it": ("Check articles, gender/number agreement, tense, accents and apostrophes; accept valid subject omission.", "Kiểm tra mạo từ, sự hòa hợp giống và số, thì, dấu và dấu lược; chấp nhận lược chủ ngữ hợp lệ."),
     "p.lang.ja": ("Check particles, tense/aspect and endings; accept clear subject omission and politeness appropriate to the context.", "Kiểm tra trợ từ, thì, thể và đuôi câu; chấp nhận lược chủ ngữ khi rõ nghĩa và mức lịch sự phù hợp ngữ cảnh."),
     "p.lang.fr": ("Check agreement, articles, tense, accents and elision; accept valid regional usage and optional variants.", "Kiểm tra sự hòa hợp, mạo từ, thì, dấu và phép lược âm; chấp nhận cách dùng vùng miền và biến thể tùy chọn hợp lệ."),

@@ -73,6 +73,42 @@ class LanguageMatching(unittest.TestCase):
         self.assertEqual(core.used_items([item], "un météo bizarre", "fr"), set())
 
 
+class FinnishMatching(unittest.TestCase):
+    def test_forms(self):
+        cases = {
+            "talo": ("talo taloa talon talossa talossani taloissa talojen talokin talossakin taloon TALOSSA", "talous talonpoika talouden"),
+            "kirja": ("kirjan kirjaa kirjassa kirjaan kirjat kirjallakin", "kirjasto kirjain kirjailija kirjoittaa"),
+            "koulu": ("koulussa kouluun kouluja kouluihin", "koulutus koululainen"),
+            "ihminen": ("ihmisen ihmiset ihmistä ihmisten ihmisiä ihmiseen ihmisille", "ihmetys ihmisyys"),
+            "puhua": ("puhun puhut puhuu puhumme puhuvat puhui puhuin puhunut", "puhe puhelin puhuja"),
+            "sanoa": ("sanon sanoo sanoi sanovat", "sana sanoma"),
+            "kylä": ("kylässä kylään", "kylmä kyla"),
+            "asia": ("asian asiat asiassa", "asiakas asiaton"),
+            "työ": ("työ", "työtä"), "katu": ("katua katuja", "kadun katukivi"),
+        }
+        for word, (yes, no) in cases.items():
+            item = core.make_item(1, "", word, "")
+            for form in yes.split():
+                with self.subTest(word=word, form=form):
+                    self.assertEqual(core.used_items([item], form, "fi"), {1})
+            for form in no.split():
+                with self.subTest(word=word, form=form):
+                    self.assertEqual(core.used_items([item], form, "fi"), set())
+
+    def test_other_behaviour(self):
+        item = core.make_item(1, "", "kylä / koti", "")
+        for text in ("kyla\u0308ssa\u0308", "koti"):
+            self.assertEqual(core.used_items([item], text, "fi"), {1})
+        phrase = core.make_item(1, "", "hyvää päivää", "")
+        self.assertEqual(core.used_items([phrase], "hyvää päivää!", "fi"), {1})
+        self.assertEqual(core.used_items([phrase], "päivää hyvää", "fi"), set())
+        self.assertEqual(core.count_words("Hyvää päivää!", "fi"), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = ai.AiSettings(os.path.join(tmp, "settings.json"))
+            settings.update(writing_language="fi")
+            self.assertEqual(settings.load()["writing_language"], "fi")
+
+
 class CzechMatching(unittest.TestCase):
     def test_inflected_forms_tick(self):
         for word, text in (("kniha", "Čtu knihu."), ("hrad", "Byl jsem u hradu."),

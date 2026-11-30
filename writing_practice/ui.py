@@ -469,7 +469,7 @@ class AiSettingsDialog(QDialog):
         if self.preview_data is not None:
             topic, essay, items = self.preview_data()
         else:
-            suffix = "_cs" if settings["writing_language"] == "cs" else ""
+            suffix = "_" + settings["writing_language"] if settings["writing_language"] in ("cs", "fi") else ""
             topic, essay = t("sample.topic" + suffix), t("sample.essay" + suffix)
             items = [core.make_item(1, "", "analyze", "analysis"), core.make_item(2, "", "give sb up", "stop")]
         return ai.build_messages(settings, topic, essay, items)
@@ -946,8 +946,9 @@ class WritingDialog(QDialog):
     # ------------------------------------------------------------- AI
     def _preview_data(self):
         essay = self.editor.toPlainText().strip()
-        if not essay and self.language_box.currentData() == "cs":
-            return self.topic.text() or t("sample.topic_cs"), t("sample.essay_cs"), list(self.visible)
+        if not essay and self.language_box.currentData() in ("cs", "fi"):
+            suffix = self.language_box.currentData()
+            return self.topic.text() or t(f"sample.topic_{suffix}"), t(f"sample.essay_{suffix}"), list(self.visible)
         return self.topic.text(), essay or t("sample.essay"), list(self.visible)
 
     def _open_settings(self) -> bool:

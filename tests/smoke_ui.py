@@ -664,6 +664,11 @@ task.language_box.setCurrentIndex(task.language_box.findData("cs"))
 assert task.exam_box.currentText() == "CCE"
 task.editor.clear()
 assert i18n.t("sample.essay_cs") in cs_settings.preview_messages()[1]["content"]
+task.language_box.setCurrentIndex(task.language_box.findData("fi"))
+assert [task.exam_box.itemText(i) for i in range(task.exam_box.count())] == [prompting.exam_label("none"), "YKI perustaso", "YKI keskitaso", "YKI ylin taso"]
+fi_settings = ui.AiSettingsDialog(None, task_settings, preview_data=task._preview_data)
+assert i18n.t("sample.essay_fi") in fi_settings.preview_messages()[1]["content"]
+task.language_box.setCurrentIndex(task.language_box.findData("cs"))
 task.editor.setPlainText("I analyze.")
 task._save_entry()
 assert task_store.entries()[0]["used"] == ["analyze"]

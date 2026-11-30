@@ -74,6 +74,7 @@ class Rules(unittest.TestCase):
         choices = {
             "en": ["IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"],
             "cs": ["CCE", "Trvalý pobyt A2", "Občanství B1"],
+            "fi": ["YKI perustaso", "YKI keskitaso", "YKI ylin taso"],
             "it": ["CILS", "CELI", "PLIDA"], "ja": ["EJU", "J.TEST", "JLPT"],
             "fr": ["DELF/DALF", "TCF", "TEF"], "zh": ["HSK", "TOCFL"],
             "ko": ["TOPIK II", "TOPIK I"], "ru": ["TORFL"], "vi": ["Vietnamese proficiency"],
@@ -96,6 +97,9 @@ class Rules(unittest.TestCase):
             self.assertIn("TOEFL", P.exam_info("TOEFL iBT").scale)
             self.assertEqual(P.effective_exam("My exam", "cs"), "My exam")
             self.assertIn("내용 및 과제 수행", P.rules_text({"scoring": "criteria"}, "TOPIK II", "", "ko"))
+            self.assertEqual(P.effective_exam("Nayki", "fi"), "Nayki")
+            self.assertIn("perustaso 1-2", P.rules_text({"scoring": "criteria"}, "YKI keskitaso", "", "fi"))
+            self.assertIn('"criteria"', P.build_format_rules({"scoring": "criteria"}))
 
     def test_no_writing_exams_have_estimate_without_criteria(self):
         with lang("en"):
