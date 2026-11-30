@@ -820,6 +820,10 @@ try:
     rev = custom_dialog._language_revision
     custom_dialog._add_language()
     custom_code = custom_dialog.language_box.currentData()
+    for picked, enabled in (("en", False), (custom_code, True)):  # picking in the box updates the buttons too
+        custom_dialog.language_box.setCurrentIndex(custom_dialog.language_box.findData(picked))
+        assert custom_dialog.btn_lang_edit.isEnabled() is enabled and custom_dialog.btn_lang_remove.isEnabled() is enabled
+    custom_dialog._language_revision = rev + 1
     assert custom_dialog.btn_lang_edit.isEnabled() and custom_dialog.btn_lang_remove.isEnabled()
     assert custom_settings.load()["writing_language"] == custom_code and custom_dialog.editor.toPlainText() == "Draft text"
     assert [custom_dialog.exam_box.itemText(i) for i in range(custom_dialog.exam_box.count())] == [prompting.exam_label("none")]
