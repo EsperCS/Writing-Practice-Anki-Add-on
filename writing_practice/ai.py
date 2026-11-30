@@ -52,7 +52,7 @@ class LanguageError(ValueError):
 def _clean_text(value, limit):
     if not isinstance(value, str):
         return ""
-    return " ".join(''.join(' ' if unicodedata.category(c).startswith('C') else c for c in value).split())[:limit].strip()
+    return " ".join(''.join(' ' if unicodedata.category(c).startswith('C') and c not in '\u200c\u200d' else c for c in value).split())[:limit].strip()
 
 
 def _clean_custom(raw):
@@ -193,7 +193,7 @@ class AiSettings:
 
     def _check_name(self, name, custom, exclude=None):
         name = _clean_text(name, 40)
-        if not name:
+        if not name.strip('\u200c\u200d '):
             raise LanguageError('empty')
         key = _name_key(name)
         if key in _builtin_names() or any(k != exclude and not v['removed'] and _name_key(v['name']) == key for k, v in custom.items()):

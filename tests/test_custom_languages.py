@@ -71,6 +71,14 @@ class CustomLanguages(unittest.TestCase):
         self.settings.restore_language('bad', 'ignored')
         self.assertNotIn('en', self.settings.load()['custom_languages'])
 
+    def test_joiners_survive_cleaning(self):
+        name = 'فارسی‌ها'
+        code = self.settings.add_language(name, notes=name)
+        record = self.settings.load()['custom_languages'][code]
+        self.assertEqual((record['name'], record['notes']), (name, name))
+        with self.assertRaises(ai.LanguageError) as e: self.settings.add_language('‌ ‍')
+        self.assertEqual(e.exception.kind, 'empty')
+
     def test_clean_limit_and_corruption(self):
         code = self.settings.add_language(' a\n\tb ' + 'x'*50, notes='n\n' + 'x'*400)
         record = self.settings.load()['custom_languages'][code]
