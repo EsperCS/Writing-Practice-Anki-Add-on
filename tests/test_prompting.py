@@ -99,7 +99,9 @@ class Rules(unittest.TestCase):
             self.assertIn("내용 및 과제 수행", P.rules_text({"scoring": "criteria"}, "TOPIK II", "", "ko"))
             self.assertEqual(P.effective_exam("Nayki", "fi"), "Nayki")
             self.assertIn("perustaso 1-2", P.rules_text({"scoring": "criteria"}, "YKI keskitaso", "", "fi"))
-            self.assertIn('"criteria"', P.build_format_rules({"scoring": "criteria"}))
+            self.assertEqual(P.effective_exam("YKI keskitaso", "fi"), "YKI keskitaso")
+            self.assertEqual(P.effective_exam("YKI keskitaso", "en"), P.EXAM_NONE)
+            self.assertIn('"criteria"', P.build_format_rules({"scoring": "criteria"}, "YKI keskitaso", "fi"))
 
     def test_no_writing_exams_have_estimate_without_criteria(self):
         with lang("en"):
