@@ -8,8 +8,17 @@ from __future__ import annotations
 from . import core
 
 
+_MODE_QUERIES = {
+    "reviewed": "rated:1",
+    "new": "introduced:1",
+    "recent_3": "rated:3",
+    "recent_7": "rated:7",
+    "learning": "is:learn",
+}
+
+
 def search_for(mode: str) -> str:
-    return "introduced:1" if mode == "new" else "rated:1"
+    return _MODE_QUERIES.get(mode, "rated:1")
 
 
 def studied_today(col) -> int:
@@ -18,8 +27,9 @@ def studied_today(col) -> int:
 
 
 def load_items(col, mode: str = "reviewed", field_map: dict | None = None) -> list[core.VocabItem]:
-    """One item per note studied today. `field_map` = {note type name: [word field, meaning field]};
-    unmapped cloze notes use the template's hidden text, and other notes use their first two fields."""
+    """One item per note matching `mode`. `field_map` = {note type name: [word field, meaning field]};
+    unmapped cloze notes use the template's hidden text (and any dedicated meaning field), and other
+    notes use their first field plus a smart default meaning field."""
     field_map = field_map or {}
     rows = []
     cloze_fields = {}

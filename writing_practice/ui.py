@@ -752,18 +752,24 @@ class WritingDialog(QDialog):
         self.mode = QComboBox()
         self.mode.addItem(t("main.mode_reviewed"), "reviewed")
         self.mode.addItem(t("main.mode_new"), "new")
+        self.mode.addItem(t("main.mode_recent_3"), "recent_3")
+        self.mode.addItem(t("main.mode_recent_7"), "recent_7")
+        self.mode.addItem(t("main.mode_learning"), "learning")
         self.mode.currentIndexChanged.connect(self._reload_items)
         self.deck = QComboBox()
         self.deck.currentIndexChanged.connect(self._apply_deck_filter)
+        self.btn_refresh = QPushButton(t("main.refresh"))
+        self.btn_refresh.setAutoDefault(False)
+        self.btn_refresh.setToolTip(t("main.refresh_tip"))
+        self.btn_refresh.clicked.connect(self.refresh_items)
         filters.addWidget(QLabel(t("main.words")))
         filters.addWidget(self.mode)
         filters.addWidget(QLabel(t("main.deck")))
         filters.addWidget(self.deck, 1)
+        filters.addWidget(self.btn_refresh)
         root.addLayout(filters)
 
-        languages = QTabWidget()
-        language_tab = QWidget()
-        language_layout = QHBoxLayout(language_tab)
+        language_layout = QHBoxLayout()
         self.language_box = QComboBox()
         self.language_box.setAccessibleName(t("main.language"))
         self.btn_lang_add = QPushButton(t("lang.add"))
@@ -779,8 +785,7 @@ class WritingDialog(QDialog):
         for button in (self.btn_lang_add, self.btn_lang_edit, self.btn_lang_remove):
             language_layout.addWidget(button)
         language_layout.addStretch(1)
-        languages.addTab(language_tab, t("main.language"))
-        root.addWidget(languages)
+        root.addLayout(language_layout)
 
         style = QHBoxLayout()
         self.preset_box = QComboBox()
@@ -805,14 +810,16 @@ class WritingDialog(QDialog):
         split = QSplitter(Qt.Orientation.Horizontal)
 
         self.table = QTableWidget(0, 3)
+        self.table.setMinimumWidth(340)
         self.table.setHorizontalHeaderLabels(["", t("main.col_word"), t("main.col_meaning")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setWordWrap(True)
         hdr = self.table.horizontalHeader()
+        hdr.setMinimumSectionSize(28)
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
         hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.cellDoubleClicked.connect(self._show_full_meaning)
         split.addWidget(self.table)
@@ -874,6 +881,7 @@ class WritingDialog(QDialog):
         split.addWidget(right)
         split.setStretchFactor(0, 2)
         split.setStretchFactor(1, 3)
+        split.setSizes([460, 640])
         root.addWidget(split, 1)
 
     # ------------------------------------------------------------- grading style bar
@@ -989,20 +997,36 @@ class WritingDialog(QDialog):
         self._sync_style_bar()
 
     # ------------------------------------------------------------- data
+    def refresh_items(self) -> None:
+        self._reload_items()
+
     def _reload_items(self) -> None:
+        prev_deck = self.deck.currentData()
         self.items = self.loader(self.mode.currentData() or "reviewed")
-        decks = sorted({i.deck for i in self.items})
+        deck_set: set[str] = set()
+        for item in self.items:
+            if not item.deck:
+                continue
+            parts = item.deck.split("::")
+            for idx in range(1, len(parts) + 1):
+                deck_set.add("::".join(parts[:idx]))
+        decks = sorted(deck_set, key=str.casefold)
         self.deck.blockSignals(True)
         self.deck.clear()
         self.deck.addItem(t("main.all_decks"), None)
         for d in decks:
             self.deck.addItem(d, d)
+        idx = self.deck.findData(prev_deck) if prev_deck is not None else 0
+        self.deck.setCurrentIndex(idx if idx >= 0 else 0)
         self.deck.blockSignals(False)
         self._apply_deck_filter()
 
     def _apply_deck_filter(self) -> None:
         chosen = self.deck.currentData()  # None = all decks
-        self.visible = [i for i in self.items if chosen is None or i.deck == chosen]
+        self.visible = [
+            i for i in self.items
+            if chosen is None or i.deck == chosen or i.deck.startswith(chosen + "::")
+        ]
         self.used = core.used_items(self.visible, self.editor.toPlainText(), self.language_box.currentData())
         self.targets &= {i.nid for i in self.visible}
         self._fill_table()
@@ -1021,6 +1045,9 @@ class WritingDialog(QDialog):
             for col, cell in enumerate((mark, word, meaning)):
                 self.table.setItem(row, col, cell)
             self._style_row(row, it.nid in self.used, it.nid in self.targets)
+        if self.visible:
+            self.table.resizeColumnToContents(1)
+            self.table.setColumnWidth(1, min(max(self.table.columnWidth(1), 90), 180))
         self.table.resizeRowsToContents()
 
     def _refresh_rows(self) -> None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+- Added parent deck filtering (selecting a parent deck includes all nested `::` subdecks) and preserved the selected deck across reloads.
+- Added study-period filters (`Last 3 days`, `Last 7 days`, `Learning`), a Refresh button, and automatic reload when reopening an already-open Writing Practice window.
+- Improved default meaning field selection to avoid phonetic/IPA/media fields and prefer concise meaning fields when no explicit Cards-tab mapping is set.
+- Streamlined the Writing language row and widened the vocabulary table for better readability.
+
 ## 1.2.1
 
 - Fixed missing vocabulary from Cloze decks such as 4000 Essential English Words when the cloze field is not the first field. Explicit word and meaning field mappings now override the Cloze default.

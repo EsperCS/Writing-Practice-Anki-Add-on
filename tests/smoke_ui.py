@@ -880,4 +880,40 @@ try:
 finally:
     ui.LanguageDialog = real_language_dialog
 
+# --- Priority 1 & 2 UI checks: parent+subdeck filter, refresh button, modes, no QTabWidget
+dynamic_rows = [
+    (1, "A::B", "analyze", "phân tích"),
+    (2, "A::B", "give up", "từ bỏ"),
+    (3, "C", "brief", "ngắn gọn"),
+]
+ui_dlg = ui.WritingDialog(
+    None,
+    lambda mode: core.dedupe_by_note(dynamic_rows[:2] if mode == "new" else dynamic_rows),
+    core.Store(os.path.join(tmp.name, "ui_p12", "d.json")),
+    {},
+    settings,
+    grader=grader,
+)
+assert not ui_dlg.findChildren(QTabWidget), "WritingDialog should not wrap language in QTabWidget"
+assert [ui_dlg.mode.itemData(i) for i in range(ui_dlg.mode.count())] == [
+    "reviewed", "new", "recent_3", "recent_7", "learning"
+]
+assert [ui_dlg.deck.itemData(i) for i in range(ui_dlg.deck.count())] == [None, "A", "A::B", "C"]
+ui_dlg.deck.setCurrentIndex(ui_dlg.deck.findData("A"))
+assert ui_dlg.table.rowCount() == 2  # parent deck "A" matches "A::B"
+ui_dlg.topic.setText("My topic")
+ui_dlg.editor.setPlainText("I analyzed it.")
+ui_dlg.feedback_view.setPlainText("Keep going")
+dynamic_rows.append((4, "A::D", "vivid", "sống động"))
+ui_dlg.btn_refresh.click()
+assert ui_dlg.deck.currentData() == "A" and ui_dlg.table.rowCount() == 3
+assert ui_dlg.topic.text() == "My topic"
+assert ui_dlg.editor.toPlainText() == "I analyzed it."
+assert ui_dlg.feedback_view.toPlainText() == "Keep going"
+ui_dlg.deck.setCurrentIndex(ui_dlg.deck.findData("C"))
+assert ui_dlg.table.rowCount() == 1
+dynamic_rows[:] = dynamic_rows[:2]  # remove deck "C"
+ui_dlg.refresh_items()
+assert ui_dlg.deck.currentData() is None and ui_dlg.table.rowCount() == 2
+
 print("UI SMOKE OK")

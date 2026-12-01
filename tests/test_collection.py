@@ -119,9 +119,35 @@ class RealCollection(unittest.TestCase):
         self.assertGreater(study(col, [deck]), 0)
         return col
 
-    def test_cloze_default_uses_the_template_field_not_the_first_field(self):
+    def test_cloze_default_uses_the_template_field_and_meaning_field(self):
         items = collection.load_items(self._book_one_collection())
-        self.assertEqual([(i.front, i.back) for i in items], [("adventure", "An [...] is exciting. It was an [...].")])
+        self.assertEqual([(i.front, i.back) for i in items], [("adventure", "phiêu lưu, mạo hiểm")])
+
+    def test_destination_ipa_second_field_selects_short_meaning(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        col = Collection(os.path.join(directory.name, "collection.anki2"))
+        self.addCleanup(col.close)
+        model = col.models.new("DESTINATION C1&C2")
+        for name in ("Word", "IPA", "Short Vietnamese", "Full Vietnamese"):
+            col.models.add_field(model, col.models.new_field(name))
+        tmpl = col.models.new_template("Card 1")
+        tmpl["qfmt"] = "{{Word}}"
+        tmpl["afmt"] = "{{FrontSide}}<hr>{{Short Vietnamese}}"
+        col.models.add_template(model, tmpl)
+        col.models.add(model)
+        deck = col.decks.id("Destination::Unit 1")
+        note = col.new_note(model)
+        note["Word"] = "abundant"
+        note["IPA"] = "/əˈbʌndənt/"
+        note["Short Vietnamese"] = "dồi dào"
+        note["Full Vietnamese"] = "<p>rất nhiều, dồi dào, phong phú trong tự nhiên</p>"
+        col.add_note(note, deck)
+        self.assertGreater(study(col, [deck]), 0)
+        items = collection.load_items(col)
+        self.assertEqual([(i.front, i.back) for i in items], [("abundant", "dồi dào")])
+        mapped = collection.load_items(col, field_map={"DESTINATION C1&C2": ["Word", "Full Vietnamese"]})
+        self.assertEqual([(i.front, i.back) for i in mapped], [("abundant", "rất nhiều, dồi dào, phong phú trong tự nhiên")])
 
     def test_cloze_note_honors_explicit_word_and_meaning_fields(self):
         col = self._book_one_collection()
@@ -147,6 +173,35 @@ class RealCollection(unittest.TestCase):
     def test_new_cards_mode(self):
         items = collection.load_items(self.col, "new")
         self.assertIn("emerge", [i.front for i in items])  # everything studied today was introduced today
+
+    def test_expanded_study_period_modes(self):
+        self.assertEqual(collection.search_for("reviewed"), "rated:1")
+        self.assertEqual(collection.search_for("new"), "introduced:1")
+        self.assertEqual(collection.search_for("recent_3"), "rated:3")
+        self.assertEqual(collection.search_for("recent_7"), "rated:7")
+        self.assertEqual(collection.search_for("learning"), "is:learn")
+        for mode in ("recent_3", "recent_7"):
+            items = collection.load_items(self.col, mode)
+            self.assertIn("emerge", [i.front for i in items])
+            self.assertEqual(len({i.nid for i in items}), len(items))
+
+        # A card answered once with 'Again' or 'Good' stays in the learning queue (is:learn)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        col = Collection(os.path.join(directory.name, "collection.anki2"))
+        self.addCleanup(col.close)
+        deck = col.decks.id("LearningDeck")
+        note = col.new_note(col.models.by_name("Basic"))
+        note["Front"] = "learning_word"
+        note["Back"] = "đang học"
+        col.add_note(note, deck)
+        col.decks.select(deck)
+        card = col.sched.getCard()
+        self.assertIsNotNone(card)
+        card.start_timer()
+        col.sched.answerCard(card, 1)  # Again -> stays in learning
+        items = collection.load_items(col, "learning")
+        self.assertEqual([(i.front, i.back) for i in items], [("learning_word", "đang học")])
 
     def test_matching_works_on_real_data(self):
         items = collection.load_items(self.col, "reviewed", {"Sentence Vocab": ["Word", "Definition"]})

@@ -46,6 +46,7 @@ def open_practice() -> None:
     if mw.col is None:
         return
     if _dialog is not None and _dialog.isVisible():
+        _dialog.refresh_items()
         _dialog.raise_()
         _dialog.activateWindow()
         return

@@ -276,6 +276,55 @@ def dedupe_by_note(rows: Iterable[tuple[int, str, str, str]]) -> list[VocabItem]
 
 
 _CLOZE = re.compile(r"\{\{c\d+::(.*?)(?:::.*?)?\}\}", re.S)
+_NON_MEANING_FIELD_RE = re.compile(
+    r"\bipa\b|phonetic|transcription|pronunciation|sound|audio|image|picture|hint|suggestion",
+    re.I,
+)
+_IPA_VALUE_RE = re.compile(
+    r"(?:(?:UK|US|BrE|NAmE)\s*)?(?:/[^/\n]+/|\[[^\]\n]+\])(?:[,;\s]+(?:(?:UK|US|BrE|NAmE)\s*)?(?:/[^/\n]+/|\[[^\]\n]+\]))*",
+    re.I,
+)
+_MEANING_FIELD_RE = re.compile(
+    r"meaning|definition|vietnamese|translation|gloss|nghĩa|nghia|back|explain|explanation",
+    re.I,
+)
+_CLOZE_MEANING_FIELD_RE = re.compile(
+    r"meaning|definition|vietnamese|translation|gloss|nghĩa|nghia",
+    re.I,
+)
+_CONCISE_FIELD_RE = re.compile(r"\b(?:short|brief|concise)\b", re.I)
+_VERBOSE_FIELD_RE = re.compile(r"\b(?:full|long|detail|detailed)\b", re.I)
+
+
+def _is_non_meaning_field(name: str, raw: str) -> bool:
+    cleaned = clean_html(raw)
+    return not cleaned or bool(_NON_MEANING_FIELD_RE.search(name)) or bool(_IPA_VALUE_RE.fullmatch(cleaned))
+
+
+def _best_meaning_field(
+    fields: dict[str, str],
+    candidates: Iterable[str],
+    name_re: re.Pattern[str],
+) -> str | None:
+    scored: list[tuple[int, int, int, str]] = []
+    for idx, name in enumerate(candidates):
+        raw = fields.get(name, "")
+        cleaned = clean_html(raw)
+        if not cleaned or _NON_MEANING_FIELD_RE.search(name) or _IPA_VALUE_RE.fullmatch(cleaned):
+            continue
+        if not name_re.search(name):
+            continue
+        if _CONCISE_FIELD_RE.search(name):
+            tier = 0
+        elif _VERBOSE_FIELD_RE.search(name):
+            tier = 2
+        else:
+            tier = 1
+        scored.append((tier, len(cleaned), idx, name))
+    if not scored:
+        return None
+    scored.sort()
+    return scored[0][3]
 
 
 def split_cloze(text: str) -> tuple[str, str]:
@@ -289,17 +338,32 @@ def pick_fields(
     fields: dict[str, str], order: list[str], mapping: list[str] | None,
     *, cloze_fields: Iterable[str] | None = None,
 ) -> tuple[str, str]:
-    """Choose (word, meaning) from a valid mapping, cloze fields, or the first two fields."""
+    """Choose (word, meaning) from a valid mapping, cloze fields, or smart field defaults."""
     if mapping and len(mapping) == 2 and all(m in fields for m in mapping):
         return fields[mapping[0]], fields[mapping[1]]
     if cloze_fields is not None:
+        cloze_set = set(cloze_fields)
         for name in cloze_fields:
             word, context = split_cloze(fields[name])
             if word:
-                return word, context
+                other_fields = [n for n in order if n not in cloze_set]
+                meaning_name = _best_meaning_field(fields, other_fields, _CLOZE_MEANING_FIELD_RE)
+                return word, (fields[meaning_name] if meaning_name else context)
         return "", ""
-    values = [fields[n] for n in order]
-    return (values[0] if values else ""), (values[1] if len(values) > 1 else "")
+    if not order:
+        return "", ""
+    if len(order) == 1:
+        return fields[order[0]], ""
+    word_field, second_field = order[0], order[1]
+    if _is_non_meaning_field(second_field, fields[second_field]):
+        rest = order[1:]
+        meaning_name = _best_meaning_field(fields, rest, _MEANING_FIELD_RE)
+        if meaning_name:
+            return fields[word_field], fields[meaning_name]
+        for name in rest:
+            if not _is_non_meaning_field(name, fields[name]):
+                return fields[word_field], fields[name]
+    return fields[word_field], fields[second_field]
 
 
 def shorten(text: str, limit: int) -> str:

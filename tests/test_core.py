@@ -92,6 +92,61 @@ class FieldPicking(unittest.TestCase):
         self.assertEqual(word, "cat, mat")
         self.assertEqual(ctx, "The [...] sat on the [...].")
 
+    def test_ipa_or_empty_second_field_prefers_concise_meaning(self):
+        fields = {
+            "Word": "abundant",
+            "IPA": "/əˈbʌndənt/",
+            "Full Vietnamese": "<p>rất nhiều, dồi dào, phong phú trong tự nhiên và đời sống</p>",
+            "Short Vietnamese": "dồi dào",
+        }
+        self.assertEqual(
+            core.pick_fields(fields, list(fields), None),
+            ("abundant", "dồi dào"),
+        )
+        # Explicit field_map always takes precedence
+        self.assertEqual(
+            core.pick_fields(fields, list(fields), ["Word", "IPA"]),
+            ("abundant", "/əˈbʌndənt/"),
+        )
+
+    def test_non_meaning_second_field_fallbacks(self):
+        # Bracketed/slash IPA value even with generic field name
+        f1 = {"Word": "cat", "Extra": "[kæt]", "Meaning": "mèo"}
+        self.assertEqual(core.pick_fields(f1, list(f1), None), ("cat", "mèo"))
+
+        # Empty after clean_html -> falls back to first non-phonetic/non-media text field
+        f2 = {"Word": "dog", "Audio": "[sound:dog.mp3]<br>", "Notes": "domestic animal"}
+        self.assertEqual(core.pick_fields(f2, list(f2), None), ("dog", "domestic animal"))
+
+        # No better field exists -> keeps order[1]
+        f3 = {"Word": "bird", "IPA": "/bɜːd/", "Image": ""}
+        self.assertEqual(core.pick_fields(f3, list(f3), None), ("bird", "/bɜːd/"))
+
+    def test_cloze_meaning_field_and_standard_cloze_context(self):
+        # Dedicated meaning field on cloze note
+        book = {
+            "№": "21",
+            "Keyword": "adventure",
+            "Short Vietnamese": "phiêu lưu",
+            "Explanation": "An {{c1::adventure}} is exciting.",
+        }
+        self.assertEqual(
+            core.pick_fields(book, list(book), None, cloze_fields=["Explanation"]),
+            ("adventure", "phiêu lưu"),
+        )
+        # Empty dedicated meaning field falls back to [...] context
+        book_empty = dict(book, **{"Short Vietnamese": "  "})
+        self.assertEqual(
+            core.pick_fields(book_empty, list(book_empty), None, cloze_fields=["Explanation"]),
+            ("adventure", "An [...] is exciting."),
+        )
+        # Standard Anki Cloze with Back Extra keeps [...] context
+        std = {"Text": "The {{c1::cat}} sat.", "Back Extra": "extra note"}
+        self.assertEqual(
+            core.pick_fields(std, list(std), None, cloze_fields=["Text"]),
+            ("cat", "The [...] sat."),
+        )
+
 
 class Dedupe(unittest.TestCase):
     def test_one_item_per_note_and_drops_empty(self):
