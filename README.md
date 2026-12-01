@@ -110,7 +110,7 @@ Custom prompts are never changed automatically. A custom prompt hard-coded for E
 
 ### Which field is the word?
 
-By default the first field of a note is the word and the second is its meaning, and cloze notes use the hidden text. If your notes are laid out differently, for example *Sentence | Word | Definition*, open **AI settings → Cards** and choose the word and meaning fields for that note type.
+By default the first field of a note is the word and the second is its meaning. Cloze notes instead use the hidden text from the card template's cloze field. To override either default, open **AI settings → Cards** and choose the word and meaning fields for that note type.
 
 ![Cards tab](docs/images/settings-cards.png)
 

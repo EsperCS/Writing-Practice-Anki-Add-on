@@ -97,6 +97,37 @@ class RealCollection(unittest.TestCase):
         item = next(i for i in collection.load_items(self.col) if i.front == "intricate")
         self.assertIn("[...]", item.back)
 
+    def _book_one_collection(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        col = Collection(os.path.join(directory.name, "collection.anki2"))
+        self.addCleanup(col.close)
+        model = col.models.by_name("Cloze")
+        model["name"] = "4000Book1"
+        col.models.rename_field(model, model["flds"][0], "Explanation")
+        for name in ("№", "Keyword", "Short Vietnamese"):
+            col.models.add_field(model, col.models.new_field(name))
+        col.models.reposition_field(model, model["flds"][2], 0)
+        col.models.update_dict(model)
+        deck = col.decks.id("Book 1::Unit 02")
+        note = col.new_note(model)
+        note["№"] = "21"
+        note["Keyword"] = "adventure"
+        note["Short Vietnamese"] = "phiêu lưu, mạo hiểm"
+        note["Explanation"] = "An {{c1::adventure}} is exciting. It was an {{c1::adventure}}."
+        col.add_note(note, deck)
+        self.assertGreater(study(col, [deck]), 0)
+        return col
+
+    def test_cloze_default_uses_the_template_field_not_the_first_field(self):
+        items = collection.load_items(self._book_one_collection())
+        self.assertEqual([(i.front, i.back) for i in items], [("adventure", "An [...] is exciting. It was an [...].")])
+
+    def test_cloze_note_honors_explicit_word_and_meaning_fields(self):
+        col = self._book_one_collection()
+        items = collection.load_items(col, field_map={"4000Book1": ["Keyword", "Short Vietnamese"]})
+        self.assertEqual([(i.front, i.back) for i in items], [("adventure", "phiêu lưu, mạo hiểm")])
+
     def test_decks_are_reported_by_full_name(self):
         items = {i.front: i.deck for i in collection.load_items(self.col)}
         self.assertEqual(items["emerge"], "English::Vocab")

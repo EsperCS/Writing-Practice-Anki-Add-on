@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed missing vocabulary from Cloze decks such as 4000 Essential English Words when the cloze field is not the first field. Explicit word and meaning field mappings now override the Cloze default.
+
 ## 1.2.0
 
 - Added Finnish writing practice, including YKI and limited matching of common endings.

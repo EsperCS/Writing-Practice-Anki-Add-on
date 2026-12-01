@@ -282,13 +282,22 @@ def split_cloze(text: str) -> tuple[str, str]:
     """'The {{c1::cat}} sat' -> ('cat', 'The [...] sat'): answers become the word, the rest the context."""
     answers = [clean_html(a) for a in _CLOZE.findall(text or "")]
     context = _CLOZE.sub("[...]", text or "")
-    return ", ".join(a for a in answers if a), context
+    return ", ".join(dict.fromkeys(a for a in answers if a)), context
 
 
-def pick_fields(fields: dict[str, str], order: list[str], mapping: list[str] | None) -> tuple[str, str]:
-    """Choose (word, meaning). `mapping` = [word_field, meaning_field]; falls back to the first two fields."""
+def pick_fields(
+    fields: dict[str, str], order: list[str], mapping: list[str] | None,
+    *, cloze_fields: Iterable[str] | None = None,
+) -> tuple[str, str]:
+    """Choose (word, meaning) from a valid mapping, cloze fields, or the first two fields."""
     if mapping and len(mapping) == 2 and all(m in fields for m in mapping):
         return fields[mapping[0]], fields[mapping[1]]
+    if cloze_fields is not None:
+        for name in cloze_fields:
+            word, context = split_cloze(fields[name])
+            if word:
+                return word, context
+        return "", ""
     values = [fields[n] for n in order]
     return (values[0] if values else ""), (values[1] if len(values) > 1 else "")
 
