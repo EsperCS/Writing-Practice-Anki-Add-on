@@ -18,7 +18,7 @@ Reviewing a card proves you *recognise* a word. Using it in a sentence is what m
 - **No API key? No problem.** **Copy prompt** copies a ready-to-paste prompt (your words, topic and writing included) for ChatGPT, Gemini, Claude or any other chatbot.
 - **Your history.** Save your writings and read them again, with the AI feedback, under **Past writings**.
 - **Read-only.** It never edits your cards or touches your review schedule.
-- **Ten writing languages.** Choose English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, Vietnamese, or Finnish in the writing window, or add your own. The English/Vietnamese interface and feedback language are independent of your writing language.
+- **21 writing languages.** Choose English, Arabic, Chinese, Czech, Dutch, Finnish, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Swedish, Thai, Turkish, or Vietnamese in the writing window, or add your own. Interface (7 languages), feedback, and writing languages are independent.
 
 ## Install
 
@@ -73,7 +73,7 @@ Under **AI settings → Grading options** you can set:
 |---|---|
 | Scoring | none · overall estimate · overall + per-criterion |
 | Strictness | gentle · balanced · strict, like an examiner |
-| Feedback language | English · Vietnamese · bilingual |
+| Feedback language | follow interface language · same as writing language · bilingual · any of the 21 built-in languages |
 | Level of detail | short · medium · thorough |
 | Max grammar errors | 3 · 5 · 10 · all |
 | Rewrite style | fix errors only · more natural · one level up |
@@ -83,7 +83,7 @@ Under **AI settings → Grading options** you can set:
 
 Four styles are built in (Daily practice, IELTS exam, Quick check, Gentle coach); IELTS exam is hidden outside English. Each language remembers its own exam. Adjust the options and **Save as new style…** to keep your own.
 
-Available exams: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency; Finnish — YKI. JLPT and TOPIK I have no writing section, so only a level estimate is given.
+Available exams: English — IELTS, TOEIC, TOEFL iBT, VSTEP, Cambridge; Spanish — DELE, SIELE; German — Goethe-Zertifikat, TestDaF, telc, ÖSD; Portuguese — CELPE-Bras, CAPLE; Dutch — Staatsexamen NT2, CNaVT; Swedish — Swedex, TISUS (and YKI); Polish — Certyfikat polski; Turkish — TÖMER; Arabic — ALPT; Thai — CU-TFL; Indonesian — UKBI; Czech — CCE, Trvalý pobyt A2, Občanství B1; Italian — CILS, CELI, PLIDA; Japanese — EJU, J.TEST, JLPT; French — DELF/DALF, TCF, TEF; Chinese — HSK, TOCFL; Korean — TOPIK II, TOPIK I; Russian — TORFL; Vietnamese — Vietnamese proficiency; Finnish — YKI. JLPT and TOPIK I have no writing section, so only a level estimate is given.
 
 ![Grading options](docs/images/settings-grading.png)
 
@@ -116,7 +116,7 @@ By default the first field of a note is the word and the second is its meaning. 
 
 ## Language
 
-Choose your writing language in the writing window: English, Czech, Italian, Japanese, French, Chinese, Korean, Russian, Vietnamese, or Finnish. The writing, feedback and interface languages are independent. The interface and the add-on's error messages follow Anki's language (English or Vietnamese), or whatever you choose under **AI settings → Connection → Language**.
+Choose from 21 built-in writing languages in the writing window (English, Arabic, Chinese, Czech, Dutch, Finnish, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Swedish, Thai, Turkish, or Vietnamese), or add your own. Selecting Arabic automatically switches the topic and writing boxes to right-to-left input. The writing, feedback, and interface languages are independent. The interface and prompts follow Anki's language (English, Vietnamese, Spanish, German, French, Simplified Chinese, or Japanese), or whatever you choose under **AI settings → Connection → Language**.
 
 ### Add your own language
 
@@ -124,10 +124,10 @@ Use the buttons next to the writing-language box to add, edit or remove a langua
 
 ## Limitations
 
-- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. Other languages match exact Unicode forms without regard to case, except for the limited Czech and Finnish endings below. Custom languages match exact forms only. Turkish dotted and dotless i is not handled. Japanese and Chinese matches may occur inside longer words.
+- English word matching uses a small built-in stemmer and a list of common irregular verbs; unusual forms may not be recognised. Other languages match exact Unicode forms without regard to case, except for the limited Czech and Finnish endings below, German `ß`/`ss` folding, and Turkish `I`/`ı` and `İ`/`i` folding. Arabic, Hindi, and word-based custom languages treat combining marks and joiners as part of word boundaries. Custom languages match exact forms only. Japanese, Chinese, and Thai matches may occur inside longer words.
 - Czech also tolerates one common ending (`hrad` → `hradu`, `kniha` → `knihu`), but can tick unrelated words (`park` / `parka`) and misses stem changes (`kniha` → `knize`, `psát` → `píšu`, `dům` → `domu`). A tick only means the word appears, not that it was used correctly.
 - Finnish matching covers common endings, but can tick homographs and misses stem changes such as `katu` → `kadun` and `vesi` → `veden`.
-- Japanese and Chinese writing progress is measured in non-whitespace characters rather than words.
+- Japanese and Chinese writing progress is measured in non-whitespace characters rather than words; Thai (and character-based custom languages) measure non-whitespace characters excluding combining marks.
 - Corrections that do not quote your text are hidden (Unicode and whitespace differences are tolerated). If none can be verified, the feedback shows **No verified corrections**.
 - Free AI models can be slow, unavailable, or wrong. Read the feedback critically.
 - Desktop Anki only.
@@ -145,7 +145,7 @@ The code is plain Python with no third-party dependencies. The tests need the `a
 
 ```text
 python -m unittest discover -s tests                 # unit tests, incl. a real headless Anki collection
-QT_QPA_PLATFORM=offscreen python tests/smoke_ui.py   # builds every window offscreen, in both languages
+QT_QPA_PLATFORM=offscreen python tests/smoke_ui.py   # builds every window offscreen, across all 7 UI languages
 python build.py                                      # writes dist/writing-practice-<version>.ankiaddon
 ```
 
@@ -158,14 +158,15 @@ writing_practice/
   core.py         text cleanup, word matching, storage
   ai.py           OpenRouter client, settings, parsing and rendering feedback
   prompting.py    prompt template, grading options, styles
-  strings.py      all text, English + Vietnamese
-  i18n.py         t("key") translation helper
+  i18n.py         t("key") translation and locale resolution helper
+  strings.py      compatibility shim over locales/
+  locales/        per-language UI + prompt string catalogs (en, vi, es, de, fr, zh_CN, ja)
   ui.py           Qt windows
 tests/            unit tests and offscreen UI smoke test
 scripts/          make_screenshots.py
 ```
 
-Interface translations live in `strings.py` as (English, Vietnamese) pairs. `tests/test_i18n.py` checks that every string exists in both languages with the same placeholders, that no English string contains Vietnamese, and that every key used in the code exists. Adding a third interface language would need a small change to the pair format in `strings.py` and `i18n.py`; contributions are welcome.
+Interface and prompt translations live under `writing_practice/locales/` (`en.py`, `vi.py`, `es.py`, `de.py`, `fr.py`, `zh_CN.py`, `ja.py`), with `strings.py` retained as a compatibility shim. `tests/test_i18n.py` checks that every locale defines all required keys with matching placeholders and prompt variables, that English strings contain no Vietnamese, and that every key used in the code exists. Adding another interface language only requires adding a locale module and registering it in `writing_practice/locales/__init__.py`; contributions are welcome.
 
 ## License
 

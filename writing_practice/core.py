@@ -11,7 +11,11 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable
 
-LANGUAGES = ("en", "cs", "fi", "it", "ja", "fr", "zh", "ko", "ru", "vi")
+LANGUAGES = (
+    "en", "cs", "fi", "it", "ja", "fr", "zh", "ko", "ru", "vi",
+    "es", "de", "pt", "nl", "sv", "pl", "tr", "ar", "th", "id", "hi",
+)
+_COMBINING_BOUNDARY_LANGUAGES = frozenset({"ar", "hi"})
 
 
 def is_custom_language(value) -> bool:
@@ -27,7 +31,7 @@ def writing_language(value) -> str:
 
 
 def counts_characters(language: str) -> bool:
-    return language in ("ja", "zh") or (is_custom_language(language) and language.startswith("xc-"))
+    return language in ("ja", "zh", "th") or (is_custom_language(language) and language.startswith("xc-"))
 
 # ---------------------------------------------------------------- text cleanup
 
@@ -207,14 +211,33 @@ def finnish_pattern(word: str) -> str:
     return "(?:" + "|".join(forms) + ")"
 
 
+def _casefold_for(text: str, language: str) -> str:
+    s = unicodedata.normalize("NFC", text or "")
+    if language == "tr":
+        s = s.replace("İ", "i").replace("I", "ı")
+    return s.casefold()
+
+
+def _is_word_char(c: str) -> bool:
+    return c.isalnum() or c == "_" or unicodedata.category(c).startswith("M") or c in "\u200c\u200d"
+
+
+def _match_whole_word(pattern: str, text: str) -> bool:
+    return any(
+        (m.start() == 0 or not _is_word_char(text[m.start() - 1]))
+        and (m.end() == len(text) or not _is_word_char(text[m.end()]))
+        for m in re.finditer(pattern, text)
+    )
+
+
 def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> set[int]:
     """Return the nids of items whose headword (or a variant) appears in `text`."""
     if writing_language(language) != "en":
-        text = unicodedata.normalize("NFC", text or "").casefold()
+        text = _casefold_for(text, language)
         czech_tokens = re.findall(r"[^\W\d_]+", text) if language == "cs" else []
         result = set()
         for item in items:
-            front = unicodedata.normalize("NFC", clean_html(item.front)).casefold()
+            front = _casefold_for(clean_html(item.front), language)
             parts = [part.strip() for part in re.split(r"\s*[/;,]\s*", _PAREN.sub("", front)) if part.strip()]
             for part in parts:
                 if language == "cs" and re.fullmatch(r"[^\W\d_]+", part):
@@ -226,12 +249,8 @@ def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> s
                     continue
                 pattern = (finnish_pattern(part) if language == "fi" and re.fullmatch(r"[^\W\d_]+", part)
                            else re.escape(part).replace(r"\ ", r"\s+"))
-                if is_custom_language(language) and not counts_characters(language):
-                    def wordchar(c):
-                        return c.isalnum() or c == "_" or unicodedata.category(c).startswith("M") or c in "\u200c\u200d"
-                    if any((m.start() == 0 or not wordchar(text[m.start()-1])) and
-                           (m.end() == len(text) or not wordchar(text[m.end()]))
-                           for m in re.finditer(pattern, text)):
+                if (is_custom_language(language) or language in _COMBINING_BOUNDARY_LANGUAGES) and not counts_characters(language):
+                    if _match_whole_word(pattern, text):
                         result.add(item.nid)
                         break
                     continue
@@ -250,8 +269,12 @@ def used_items(items: Iterable[VocabItem], text: str, language: str = "en") -> s
 def count_words(text: str, language: str = "en") -> int:
     text = text or ""
     if counts_characters(language):
-        return sum(not char.isspace() and (not is_custom_language(language) or not unicodedata.category(char).startswith("M")) for char in text)
-    if is_custom_language(language):
+        ignore_marks = language == "th" or is_custom_language(language)
+        return sum(
+            not char.isspace() and (not ignore_marks or not unicodedata.category(char).startswith("M"))
+            for char in text
+        )
+    if is_custom_language(language) or language in _COMBINING_BOUNDARY_LANGUAGES:
         return sum(any(c.isalnum() for c in chunk) for chunk in text.split())
     if writing_language(language) != "en":
         return len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", text, re.UNICODE))

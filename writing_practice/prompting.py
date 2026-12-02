@@ -12,12 +12,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from . import i18n
 from .i18n import t
-from .strings import STRINGS
-from .core import is_custom_language, writing_language
+from .core import LANGUAGES, is_custom_language, writing_language
 
-LANGUAGE_NAMES = {"en": "English", "cs": "Czech", "fi": "Finnish", "it": "Italian", "ja": "Japanese", "fr": "French",
-                  "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese"}
+LANGUAGE_NAMES = {
+    "en": "English", "cs": "Czech", "fi": "Finnish", "it": "Italian", "ja": "Japanese",
+    "fr": "French", "zh": "Chinese", "ko": "Korean", "ru": "Russian", "vi": "Vietnamese",
+    "es": "Spanish", "de": "German", "pt": "Portuguese", "nl": "Dutch", "sv": "Swedish",
+    "pl": "Polish", "tr": "Turkish", "ar": "Arabic", "th": "Thai", "id": "Indonesian",
+    "hi": "Hindi",
+}
 
 VARIABLES = ("vocabs", "essay", "topic", "level", "exam", "rules", "language")
 VAR_RE = re.compile(r"<(" + "|".join(VARIABLES) + r")>")
@@ -39,9 +44,24 @@ EXAMS_BY_LANGUAGE = {
     "en": ("IELTS", "TOEIC", "TOEFL iBT", "VSTEP", "Cambridge"),
     "cs": ("CCE", "Trvalý pobyt A2", "Občanství B1"),
     "fi": ("YKI perustaso", "YKI keskitaso", "YKI ylin taso"),
-    "it": ("CILS", "CELI", "PLIDA"), "ja": ("EJU", "J.TEST", "JLPT"),
-    "fr": ("DELF/DALF", "TCF", "TEF"), "zh": ("HSK", "TOCFL"),
-    "ko": ("TOPIK II", "TOPIK I"), "ru": ("TORFL",), "vi": ("Vietnamese proficiency",),
+    "it": ("CILS", "CELI", "PLIDA"),
+    "ja": ("EJU", "J.TEST", "JLPT"),
+    "fr": ("DELF/DALF", "TCF", "TEF"),
+    "zh": ("HSK", "TOCFL"),
+    "ko": ("TOPIK II", "TOPIK I"),
+    "ru": ("TORFL",),
+    "vi": ("Vietnamese proficiency",),
+    "es": ("DELE", "SIELE"),
+    "de": ("Goethe-Zertifikat", "TestDaF", "telc", "ÖSD"),
+    "pt": ("CELPE-Bras", "CAPLE"),
+    "nl": ("Staatsexamen NT2", "CNaVT"),
+    "sv": ("Swedex", "TISUS"),
+    "pl": ("Certyfikat polski",),
+    "tr": ("TÖMER",),
+    "ar": ("ALPT",),
+    "th": ("CU-TFL",),
+    "id": ("UKBI",),
+    "hi": (),
 }
 
 
@@ -50,7 +70,7 @@ def exam_choices(language: str) -> list[str]:
 
 
 def _all_labels(key: str) -> set[str]:
-    return {s.strip().lower() for s in STRINGS[key]}
+    return {s.strip().lower() for s in i18n.all_values(key)}
 
 
 def level_label(code: str) -> str:
@@ -95,7 +115,23 @@ _EXAMS = {
     "topik ii": ("ko", "topik2", ("Content and task fulfilment (내용 및 과제 수행)", "Organization (글의 전개 구조)", "Language use (언어 사용)"), False),
     "topik i": ("ko", "topik1", None, True),
     "torfl": ("ru", "torfl", None, False), "vietnamese proficiency": ("vi", "vietnamese", None, False),
+    "dele": ("es", "dele", None, False), "siele": ("es", "siele", None, False),
+    "goethe": ("de", "goethe", None, False), "testdaf": ("de", "testdaf", None, False),
+    "telc": ("de", "telc", None, False), "ösd": ("de", "osd", None, False), "osd": ("de", "osd", None, False),
+    "celpe-bras": ("pt", "celpe", None, False), "celpe bras": ("pt", "celpe", None, False), "caple": ("pt", "caple", None, False),
+    "nt2": ("nl", "nt2", None, False), "cnavt": ("nl", "cnavt", None, False),
+    "swedex": ("sv", "swedex", None, False), "tisus": ("sv", "tisus", None, False),
+    "certyfikat polski": ("pl", "pl_cert", None, False), "certyfikat z języka polskiego": ("pl", "pl_cert", None, False),
+    "tömer": ("tr", "tomer", None, False), "tomer": ("tr", "tomer", None, False),
+    "alpt": ("ar", "alpt", None, False),
+    "cu-tfl": ("th", "cutfl", None, False), "cutfl": ("th", "cutfl", None, False),
+    "ukbi": ("id", "ukbi", None, False),
 }
+
+_WORD_BOUNDARY_EXAMS = frozenset({
+    "tef", "yki", "dele", "telc", "ösd", "osd", "caple", "nt2", "cnavt",
+    "tömer", "tomer", "alpt", "ukbi", "tisus",
+})
 
 
 def _exam_match(exam: str):
@@ -103,7 +139,7 @@ def _exam_match(exam: str):
     if "трки" in text:
         return _EXAMS["torfl"]
     for match, info in _EXAMS.items():
-        if (re.search(r"\b" + match + r"\b", text) if match in ("tef", "yki") else match in text):
+        if re.search(r"\b" + re.escape(match) + r"\b", text) if match in _WORD_BOUNDARY_EXAMS else match in text:
             return info
     return None
 
@@ -121,9 +157,7 @@ def exam_info(exam: str) -> ExamInfo:
 
 
 def language_name(code: str, custom=None) -> str:
-    """Language name for use inside a prompt sentence (Vietnamese: "tiếng Séc", not "Tiếng Séc")."""
-    from .i18n import lang
-
+    """Language name for use inside a prompt sentence (e.g. Vietnamese: "tiếng Séc", not "Tiếng Séc")."""
     if is_custom_language(code):
         record = custom.get(code) if isinstance(custom, dict) else None
         name = record.get("name") if isinstance(record, dict) else None
@@ -132,13 +166,15 @@ def language_name(code: str, custom=None) -> str:
         name = t("language.custom")
     else:
         name = t(f"language.{code}")
-    return name[:1].lower() + name[1:] if lang() == "vi" else name
+    return name[:1].lower() + name[1:] if i18n.lang() in i18n.LOWERCASE_IN_SENTENCE else name
 
 
 def effective_exam(exam: str, language: str) -> str:
     exam = exam_code(exam)
     match = _exam_match(exam)
-    return EXAM_NONE if match and match[0] != language and not (is_custom_language(language) and match[1] == "yki") else exam
+    return EXAM_NONE if match and match[0] != language and not (
+        match[1] == "yki" and (language in ("fi", "sv") or is_custom_language(language))
+    ) else exam
 
 
 def exam_phrase(exam: str, language: str = "en", custom=None) -> str:
@@ -153,10 +189,15 @@ def level_phrase(level: str) -> str:
 
 # ------------------------------------------------------------------ grading options
 
+FEEDBACK_AUTO = "auto"
+FEEDBACK_TARGET = "target"
+FEEDBACK_BOTH = "both"
+_UI_TO_FEEDBACK = {"zh_CN": "zh"}
+
 OPTIONS = {
     "scoring": ["none", "overall", "criteria"],
     "strictness": ["gentle", "balanced", "strict"],
-    "language": ["vi", "en", "both"],
+    "language": [FEEDBACK_AUTO, FEEDBACK_TARGET, FEEDBACK_BOTH, *LANGUAGES],
     "detail": ["short", "medium", "deep"],
     "max_errors": [3, 5, 10, 0],
     "rewrite": ["fix", "natural", "upgrade"],
@@ -165,6 +206,8 @@ SECTION_KEYS = ["overall", "vocab", "grammar", "rewrite", "suggestions"]
 
 
 def option_label(key: str, value) -> str:
+    if key == "language" and value in LANGUAGES:
+        return t(f"language.{value}")
     return t(f"opt.{key}.{value}")
 
 
@@ -173,16 +216,32 @@ def section_label(key: str) -> str:
 
 
 def default_feedback_language() -> str:
-    from .i18n import lang
+    code = _UI_TO_FEEDBACK.get(i18n.lang(), i18n.lang())
+    return code if code in LANGUAGES else "en"
 
-    return "vi" if lang() == "vi" else "en"
+
+def resolve_feedback_language(choice: str, writing_lang: str = "en") -> str:
+    if choice == FEEDBACK_AUTO:
+        return default_feedback_language()
+    if choice == FEEDBACK_TARGET:
+        return writing_language(writing_lang)
+    return choice if choice in LANGUAGES else default_feedback_language()
+
+
+def _bilingual_pair(writing_lang: str, custom=None) -> tuple[str, str]:
+    ui_fb = default_feedback_language()
+    if ui_fb != "en":
+        return language_name(ui_fb), language_name("en")
+    if writing_lang != "en":
+        return language_name("en"), language_name(writing_lang, custom)
+    return language_name("vi"), language_name("en")
 
 
 def default_profile() -> dict:
     return {
         "scoring": "none",
         "strictness": "balanced",
-        "language": default_feedback_language(),
+        "language": FEEDBACK_AUTO,
         "detail": "medium",
         "max_errors": 5,
         "rewrite": "natural",
@@ -310,9 +369,19 @@ def rules_text(profile: dict, exam: str, level: str, language: str = "en", custo
         if p["scoring"] == "criteria" and not info.no_writing:
             line += t("p.rules.criteria", criteria=", ".join(info.criteria))
         out.append(line)
+    if p["language"] == FEEDBACK_BOTH:
+        primary, secondary = _bilingual_pair(language, custom)
+        fb_rule = t("p.rules.lang.both", primary=primary, secondary=secondary, language=name)
+    else:
+        fb_code = resolve_feedback_language(p["language"], language)
+        fb_name = language_name(fb_code, custom)
+        if fb_code == language:
+            fb_rule = t("p.rules.lang.same", feedback_lang=fb_name)
+        else:
+            fb_rule = t("p.rules.lang.other", feedback_lang=fb_name, language=name)
     out += [
         t(f"p.rules.strict.{p['strictness']}"),
-        t(f"p.rules.lang.{p['language']}", language=name),
+        fb_rule,
         t(f"p.rules.detail.{p['detail']}"),
         t("p.lang.custom", language=name) if is_custom_language(language) else t(f"p.lang.{language}"),
     ]
@@ -398,12 +467,30 @@ def default_template() -> str:
 
 def is_default_template(text: str) -> bool:
     """True for the built-in prompt in any language, so switching language keeps following the default."""
-    defaults = {s.strip() for key in ("p.template", "p.template_v1") for s in STRINGS[key]}
+    defaults = {
+        s.strip()
+        for key in ("p.template", "p.template_v1")
+        for s in i18n.all_values(key)
+    }
     for code in LANGUAGE_NAMES:
-        for template, name in zip(_OLD_MULTILINGUAL, STRINGS[f"language.{code}"]):
-            defaults.add(template.format(language=name).strip())
-            defaults.add(template.format(language=name[0].upper() + name[1:]).strip())
+        for ui_code, template in zip(("en", "vi"), _OLD_MULTILINGUAL):
+            name = i18n.get_for(ui_code, f"language.{code}")
+            if name:
+                defaults.add(template.format(language=name).strip())
+                defaults.add(template.format(language=name[0].upper() + name[1:]).strip())
     return (text or "").strip() in defaults
+
+
+_ENGLISH_ONLY_RE = re.compile(
+    r"\bonly\b.{0,40}\benglish\b|\benglish\b.{0,40}\bonly\b|"
+    r"chỉ.{0,40}tiếng anh|tiếng anh.{0,40}(?:duy nhất|chỉ)|"
+    r"s[oó]lo.{0,40}ingl[eé]s|ingl[eé]s.{0,40}s[oó]lo|únicamente.{0,40}ingl[eé]s|ingl[eé]s.{0,40}únicamente|"
+    r"\bnur\b.{0,40}\benglisch\b|\benglisch\b.{0,40}\bnur\b|"
+    r"(?:seulement|uniquement).{0,40}anglais|anglais.{0,40}(?:seulement|uniquement)|"
+    r"(?:仅|只).{0,20}英[语文]|英[语文].{0,20}(?:仅|只)|"
+    r"英語のみ|英語だけ",
+    re.IGNORECASE,
+)
 
 
 def template_warnings(template: str, language: str = "en") -> list[str]:
@@ -412,11 +499,7 @@ def template_warnings(template: str, language: str = "en") -> list[str]:
     if not (template or "").strip():
         return []
     notes = []
-    if language != "en" and re.search(
-        r"\bonly\b.{0,40}\benglish\b|\benglish\b.{0,40}\bonly\b|"
-        r"chỉ.{0,40}tiếng anh|tiếng anh.{0,40}(?:duy nhất|chỉ)",
-        template, re.IGNORECASE,
-    ):
+    if language != "en" and _ENGLISH_ONLY_RE.search(template):
         notes.append(t("p.warn.english_only"))
     if not present:
         return notes + [t("p.warn.novars")]
@@ -517,13 +600,19 @@ def compose_topic_messages(settings: dict, items, hint: str, avoid: list[str], s
     records = settings.get("custom_languages")
     language = language_name(language_code, records)
     exam = effective_exam(exam, language_code)
+    if profile["language"] == FEEDBACK_BOTH:
+        primary, secondary = _bilingual_pair(language_code, records)
+        angle_lang = t("p.angle.both", primary=primary, secondary=secondary)
+    else:
+        fb_code = resolve_feedback_language(profile["language"], language_code)
+        angle_lang = t("p.angle.single", feedback_lang=language_name(fb_code, records))
     body = t(
         "p.topic.body",
         level=level_phrase(level),
         exam=exam_phrase(exam, language_code, records),
         language=language,
         style=topic_style(exam),
-        angle_lang=t(f"p.angle.{profile['language']}"),
+        angle_lang=angle_lang,
         vocabs=_fence(vocab_lines(items, shorten)),
     )
     parts = [body]
@@ -540,6 +629,7 @@ def compose_copy_prompt(settings: dict, topic: str, essay: str, items, shorten) 
     """One self-contained text to paste into any chatbot. Same filled-in template as the API call,
     but a human-readable answer is requested instead of the JSON contract the add-on parses."""
     user = compose_messages(settings, topic, essay, items, shorten)[1]["content"]
-    english = clean_profile(settings.get("profile"))["language"] == "en"
-    key = "p.copy_footer_en" if english else "p.copy_footer"
+    writing_lang = writing_language(settings.get("writing_language", "en"))
+    fb_code = resolve_feedback_language(clean_profile(settings.get("profile"))["language"], writing_lang)
+    key = "p.copy_footer_en" if fb_code == "en" else "p.copy_footer"
     return user + "\n\n" + t(key, open=OPEN, close=CLOSE)

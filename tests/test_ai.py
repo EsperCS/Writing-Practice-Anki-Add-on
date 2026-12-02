@@ -86,11 +86,29 @@ class Parsing(unittest.TestCase):
         fb = ai.normalize_feedback(
             {
                 "overall": "x",
-                "vocab": [{"word": "a", "verdict": "Đúng"}, {"word": "b", "verdict": "chưa dùng"}, "junk", {"word": ""}],
+                "vocab": [
+                    {"word": "a", "verdict": "Đúng"},
+                    {"word": "b", "verdict": "chưa dùng"},
+                    {"word": "c", "verdict": "correcto"},
+                    {"word": "d", "verdict": "richtig"},
+                    {"word": "e", "verdict": "correcte"},
+                    {"word": "f", "verdict": "正确"},
+                    {"word": "g", "verdict": "正しい"},
+                    {"word": "h", "verdict": "未使用"},
+                    {"word": "i", "verdict": "unbenutzt"},
+                    {"word": "j", "verdict": "non utilisé"},
+                    {"word": "k", "verdict": "no usado"},
+                    {"word": "l", "verdict": "incorrecto"},
+                    "junk",
+                    {"word": ""},
+                ],
                 "grammar": "not a list",
             }
         )
-        self.assertEqual([v["verdict"] for v in fb["vocab"]], ["correct", "unused"])
+        self.assertEqual(
+            [v["verdict"] for v in fb["vocab"]],
+            ["correct", "unused", "correct", "correct", "correct", "correct", "correct", "unused", "unused", "unused", "unused", "inaccurate"],
+        )
         self.assertEqual(fb["grammar"], [])
 
     def test_empty_feedback_rejected(self):
@@ -425,6 +443,9 @@ class Settings(unittest.TestCase):
     def test_language_and_field_map(self):
         self.assertEqual(self.s.load()["ui_language"], "auto")
         self.assertEqual(self.s.load()["field_map"], {})
+        for code in i18n.LANGUAGES:
+            self.s.update(ui_language=code)
+            self.assertEqual(self.s.load()["ui_language"], code)
         self.s.update(ui_language="vi", field_map={"Vocab": ["Word", "Definition"], "Bad": ["Only"], 5: ["a", "b"]})
         d = self.s.load()
         self.assertEqual(d["ui_language"], "vi")

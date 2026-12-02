@@ -42,7 +42,7 @@ from aqt.qt import (
     pyqtSlot,
 )
 
-from . import ai, core, prompting
+from . import ai, core, i18n, prompting
 from .i18n import t
 
 
@@ -53,7 +53,7 @@ def _language_label(code, custom):
 
 USED_COLOR = QColor(46, 160, 67)  # readable on both light and dark themes
 VAR_COLOR = QColor(86, 156, 214)
-LANGUAGE_CHOICES = [("auto", None), ("en", "English"), ("vi", "Tiếng Việt")]  # languages are shown in their own name
+LANGUAGE_CHOICES = [(i18n.AUTO, None), *i18n.UI_LANGUAGES]  # languages are shown in their own name
 
 
 def today() -> str:
@@ -240,7 +240,12 @@ class AiSettingsDialog(QDialog):
     # ----- tab 2: grading options
     def _option_combo(self, key: str) -> QComboBox:
         box = QComboBox()
-        for value in prompting.OPTIONS[key]:
+        values = (
+            [prompting.FEEDBACK_AUTO, prompting.FEEDBACK_TARGET, prompting.FEEDBACK_BOTH]
+            + sorted(core.LANGUAGES, key=lambda c: t(f"language.{c}").casefold())
+            if key == "language" else prompting.OPTIONS[key]
+        )
+        for value in values:
             box.addItem(prompting.option_label(key, value), value)
         self.fields[key] = box
         return box
@@ -476,7 +481,8 @@ class AiSettingsDialog(QDialog):
         if self.preview_data is not None:
             topic, essay, items = self.preview_data()
         else:
-            suffix = "_" + settings["writing_language"] if settings["writing_language"] in ("cs", "fi") else ""
+            lang_code = settings["writing_language"]
+            suffix = "_" + lang_code if i18n.has_key(f"sample.essay_{lang_code}") else ""
             topic, essay = t("sample.topic" + suffix), t("sample.essay" + suffix)
             items = [core.make_item(1, "", "analyze", "analysis"), core.make_item(2, "", "give sb up", "stop")]
         return ai.build_messages(settings, topic, essay, items)
@@ -733,6 +739,7 @@ class WritingDialog(QDialog):
         draft = self.store.get_draft(today())
         if draft:
             self._select_language(core.writing_language(draft.get("language")))
+            self._apply_editor_direction(self.language_box.currentData())
             self.editor.blockSignals(True)
             self.topic.blockSignals(True)
             self.topic.setText(draft.get("topic", ""))
@@ -883,6 +890,7 @@ class WritingDialog(QDialog):
         split.setStretchFactor(1, 3)
         split.setSizes([460, 640])
         root.addWidget(split, 1)
+        self._apply_editor_direction(self.language_box.currentData())
 
     # ------------------------------------------------------------- grading style bar
     def _sync_style_bar(self) -> None:
@@ -910,11 +918,21 @@ class WritingDialog(QDialog):
         blocked = self.language_box.blockSignals(True)
         self.language_box.clear()
         custom = self.ai_settings.load()["custom_languages"]
-        for code in ai.active_languages(custom):
+        builtins = sorted(core.LANGUAGES, key=lambda c: t(f"language.{c}").casefold())
+        custom_codes = [c for c in ai.active_languages(custom) if c not in core.LANGUAGES]
+        for code in [*builtins, *custom_codes]:
             self.language_box.addItem(_language_label(code, custom), code)
         self.language_box.setCurrentIndex(self.language_box.findData(select))
         self.language_box.blockSignals(blocked)
         self._language_buttons()
+
+    def _apply_editor_direction(self, language: str | None) -> None:
+        if language == "ar":
+            self.editor.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+            self.topic.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        else:
+            self.editor.unsetLayoutDirection()
+            self.topic.unsetLayoutDirection()
 
     def _language_buttons(self):
         enabled = core.is_custom_language(self.language_box.currentData())
@@ -960,6 +978,7 @@ class WritingDialog(QDialog):
     def _on_language_changed(self, *_args) -> None:
         language = self.language_box.currentData()
         self._language_buttons()
+        self._apply_editor_direction(language)
         self._language_revision += 1
         self.ai_settings.update(writing_language=language)
         self._topic_state = {}
@@ -1093,9 +1112,9 @@ class WritingDialog(QDialog):
     # ------------------------------------------------------------- AI
     def _preview_data(self):
         essay = self.editor.toPlainText().strip()
-        if not essay and self.language_box.currentData() in ("cs", "fi"):
-            suffix = self.language_box.currentData()
-            return self.topic.text() or t(f"sample.topic_{suffix}"), t(f"sample.essay_{suffix}"), list(self.visible)
+        lang_code = self.language_box.currentData()
+        if not essay and i18n.has_key(f"sample.essay_{lang_code}"):
+            return self.topic.text() or t(f"sample.topic_{lang_code}"), t(f"sample.essay_{lang_code}"), list(self.visible)
         return self.topic.text(), essay or t("sample.essay"), list(self.visible)
 
     def _open_settings(self) -> bool:
@@ -1240,6 +1259,7 @@ class WritingDialog(QDialog):
         self._select_language(language)
         self.language_box.blockSignals(blocked)
         self._language_buttons()
+        self._apply_editor_direction(language)
         self.ai_settings.update(writing_language=language)
         self._sync_style_bar()
         self.topic.setText(entry.get("topic", ""))

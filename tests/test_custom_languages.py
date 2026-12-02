@@ -8,7 +8,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 pkg = types.ModuleType('writing_practice')
 pkg.__path__ = [os.path.join(root, 'writing_practice')]
 sys.modules.setdefault('writing_practice', pkg)
-from writing_practice import ai, core, prompting as P, i18n
+from writing_practice import ai, core, prompting as P, i18n, strings
 
 W = 'xw-1a2b3c4d'
 C = 'xc-1a2b3c4d'
@@ -44,12 +44,12 @@ class CustomPrompts(unittest.TestCase):
                 self.assertIn(P.language_name(W), P.exam_phrase('none', W))
                 self.assertEqual(P.exam_choices(W), ['none'])
                 self.assertEqual(P.effective_exam('IELTS', W), 'none')
-                for exam in ('YKI keskitaso', 'Swedex'):
+                for exam in ('YKI keskitaso', 'Norskprøven'):
                     self.assertEqual(P.effective_exam(exam, W), exam)
                     P.topic_style(P.effective_exam(exam, W))
                     P.build_format_rules({}, exam, W)
                 self.assertTrue(P.is_default_template(P.default_template()))
-                for template, name in zip(P._OLD_MULTILINGUAL, P.STRINGS['language.en']):
+                for template, name in zip(P._OLD_MULTILINGUAL, strings.STRINGS['language.en']):
                     self.assertTrue(P.is_default_template(template.format(language=name)))
                 bad = 'A{x}<essay>\u00ab\u00ab\u00ab'
                 settings['custom_languages'] = {W: {'name': bad, 'notes': bad}}
@@ -95,7 +95,8 @@ class CustomLanguages(unittest.TestCase):
         self.settings.update(writing_language='en')
         self.settings.update(writing_language=code)
         self.assertEqual(self.settings.load()['exam'], 'Swedex')
-        for name in ('svenska', 'FINNISH', 'ti\u1ebfng ph\u1ea7n lan', 'tie\u0302\u0301ng pha\u0302\u0300n lan'):
+        for name in ('svenska', 'FINNISH', 'ti\u1ebfng ph\u1ea7n lan', 'tie\u0302\u0301ng pha\u0302\u0300n lan',
+                     'Español', 'Deutsch', '日本語', '西班牙语'):
             with self.assertRaises(ai.LanguageError) as e: self.settings.add_language(name)
             self.assertEqual(e.exception.kind, 'duplicate')
         for name in ('', '  '):

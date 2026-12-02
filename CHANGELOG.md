@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0
+
+- Added 11 built-in writing languages (21 total): Spanish (`DELE`, `SIELE`), German (`Goethe-Zertifikat`, `TestDaF`, `telc`, `ÖSD`), Portuguese (`CELPE-Bras`, `CAPLE`), Dutch (`Staatsexamen NT2`, `CNaVT`), Swedish (`Swedex`, `TISUS`, and accepts `YKI`), Polish (`Certyfikat polski`), Turkish (`TÖMER`), Arabic (`ALPT`), Thai (`CU-TFL`), Indonesian (`UKBI`), and Hindi. Built-in languages are now sorted alphabetically in the dropdown.
+- Added script-aware matching, counting, and editing: Turkish `I`/`ı` and `İ`/`i` casefolding, German `ß`/`ss` folding, Thai character counting (excluding combining marks), Arabic/Hindi combining-mark word boundaries and whitespace word counting, and automatic right-to-left direction in the editor and topic fields for Arabic.
+- Added 5 full interface and prompt languages — Spanish, German, French, Simplified Chinese (`zh_CN`), and Japanese (7 total with English and Vietnamese) — with automatic Anki locale detection (`resolve`) and localized AI verdict fallback parsing.
+- Expanded Feedback language: defaults to `Follow interface language` (`auto`), adds `Same as writing language` (`target`), supports choosing any of the 21 built-in writing languages, and adapts `Bilingual` (`both`) to the active interface/writing language while staying compatible with previously saved settings.
+
 ## 1.2.2
 
 - Added parent deck filtering (selecting a parent deck includes all nested `::` subdecks) and preserved the selected deck across reloads.

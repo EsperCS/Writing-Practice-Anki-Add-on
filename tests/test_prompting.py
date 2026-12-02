@@ -63,10 +63,42 @@ class Profile(unittest.TestCase):
         self.assertTrue(P.default_profile()["sections"]["vocab"])
 
     def test_default_feedback_language_follows_the_interface(self):
-        self.assertEqual(P.clean_profile({})["language"], "vi")
+        self.assertEqual(P.clean_profile({})["language"], P.FEEDBACK_AUTO)
+        self.assertEqual(P.resolve_feedback_language(P.FEEDBACK_AUTO), "vi")
+        expected_auto = {
+            "en": "en", "vi": "vi", "es": "es", "de": "de", "fr": "fr", "zh_CN": "zh", "ja": "ja",
+        }
+        for ui_code, fb_code in expected_auto.items():
+            with lang(ui_code):
+                self.assertEqual(P.clean_profile({})["language"], P.FEEDBACK_AUTO)
+                self.assertEqual(P.resolve_feedback_language(P.FEEDBACK_AUTO), fb_code)
+                self.assertEqual(P.resolve_feedback_language(P.FEEDBACK_TARGET, "ko"), "ko")
         with lang("en"):
-            self.assertEqual(P.clean_profile({})["language"], "en")
             self.assertEqual(P.clean_profile({"language": "vi"})["language"], "vi")  # an explicit choice wins
+            for code in core.LANGUAGES:
+                self.assertEqual(P.clean_profile({"language": code})["language"], code)
+                self.assertEqual(P.resolve_feedback_language(code, "en"), code)
+
+    def test_feedback_language_rules_for_auto_target_explicit_and_both(self):
+        with lang("es"):
+            r_auto = P.rules_text({"language": P.FEEDBACK_AUTO}, "", "", "en")
+            self.assertIn("español", r_auto)
+            self.assertIn("inglés", r_auto)
+            r_target = P.rules_text({"language": P.FEEDBACK_TARGET}, "", "", "de")
+            self.assertIn("alemán", r_target)
+            self.assertNotIn("Mantén las citas", r_target)
+            r_both = P.rules_text({"language": P.FEEDBACK_BOTH}, "", "", "fr")
+            self.assertIn("español", r_both)
+            self.assertIn("inglés", r_both)
+            self.assertIn("francés", r_both)
+        with lang("ja"):
+            r_zh = P.rules_text({"language": "zh"}, "", "", "ja")
+            self.assertIn("中国語", r_zh)
+            self.assertIn("日本語", r_zh)
+        with lang("en"):
+            r_both_en = P.rules_text({"language": P.FEEDBACK_BOTH}, "", "", "de")
+            self.assertIn("English", r_both_en)
+            self.assertIn("German", r_both_en)
 
 
 class Rules(unittest.TestCase):
@@ -78,7 +110,19 @@ class Rules(unittest.TestCase):
             "it": ["CILS", "CELI", "PLIDA"], "ja": ["EJU", "J.TEST", "JLPT"],
             "fr": ["DELF/DALF", "TCF", "TEF"], "zh": ["HSK", "TOCFL"],
             "ko": ["TOPIK II", "TOPIK I"], "ru": ["TORFL"], "vi": ["Vietnamese proficiency"],
+            "es": ["DELE", "SIELE"],
+            "de": ["Goethe-Zertifikat", "TestDaF", "telc", "ÖSD"],
+            "pt": ["CELPE-Bras", "CAPLE"],
+            "nl": ["Staatsexamen NT2", "CNaVT"],
+            "sv": ["Swedex", "TISUS"],
+            "pl": ["Certyfikat polski"],
+            "tr": ["TÖMER"],
+            "ar": ["ALPT"],
+            "th": ["CU-TFL"],
+            "id": ["UKBI"],
+            "hi": [],
         }
+        self.assertEqual(set(choices), set(core.LANGUAGES))
         with lang("en"):
             for code, exams in choices.items():
                 self.assertEqual(P.exam_choices(code), ["none", *exams])
@@ -88,19 +132,29 @@ class Rules(unittest.TestCase):
             for exam, scale in {"IELTS": "0–9", "TOEIC": "0–200", "TOEFL iBT": "1–6",
                                 "VSTEP": "0–10", "Cambridge": "0–5", "EJU": "0–50",
                                 "DELF/DALF": "/25", "TCF": "0–20", "HSK": "0–100",
-                                "TOPIK II": "0–100"}.items():
+                                "TOPIK II": "0–100", "SIELE": "0–250", "Goethe-Zertifikat": "0–100",
+                                "TestDaF": "TDN 3–5", "CELPE-Bras": "0–5"}.items():
                 self.assertIn(scale, P.exam_info(exam).scale)
-            for exam in ("CCE", "Trvalý pobyt A2", "Občanství B1", "CILS", "CELI", "PLIDA", "J.TEST", "TEF", "TOCFL", "TORFL", "Vietnamese proficiency"):
-                self.assertIn("state", P.exam_info(exam).scale)
+            for exam in (
+                "CCE", "Trvalý pobyt A2", "Občanství B1", "CILS", "CELI", "PLIDA",
+                "J.TEST", "TEF", "TOCFL", "TORFL", "Vietnamese proficiency",
+                "DELE", "telc", "ÖSD", "CAPLE", "Staatsexamen NT2", "CNaVT",
+                "Swedex", "TISUS", "Certyfikat polski", "TÖMER", "ALPT", "CU-TFL", "UKBI",
+            ):
+                self.assertIn("state", P.exam_info(exam).scale, exam)
             self.assertEqual(P.exam_info("ТРКИ"), P.exam_info("TORFL"))
             self.assertEqual(P.exam_info("DALF C1"), P.exam_info("DELF/DALF"))
             self.assertIn("TOEFL", P.exam_info("TOEFL iBT").scale)
             self.assertEqual(P.effective_exam("My exam", "cs"), "My exam")
             self.assertIn("내용 및 과제 수행", P.rules_text({"scoring": "criteria"}, "TOPIK II", "", "ko"))
-            self.assertEqual(P.effective_exam("Nayki", "fi"), "Nayki")
+            for custom_name in ("Nayki", "deleted", "hostelc", "cosd", "calpt"):
+                self.assertEqual(P.effective_exam(custom_name, "fi"), custom_name)
+                self.assertIsNone(P._exam_match(custom_name), custom_name)
             self.assertIn("perustaso 1-2", P.rules_text({"scoring": "criteria"}, "YKI keskitaso", "", "fi"))
             self.assertEqual(P.effective_exam("YKI keskitaso", "fi"), "YKI keskitaso")
+            self.assertEqual(P.effective_exam("YKI keskitaso", "sv"), "YKI keskitaso")
             self.assertEqual(P.effective_exam("YKI keskitaso", "en"), P.EXAM_NONE)
+            self.assertEqual(P.effective_exam("YKI keskitaso", "de"), P.EXAM_NONE)
             self.assertIn('"criteria"', P.build_format_rules({"scoring": "criteria"}, "YKI keskitaso", "fi"))
 
     def test_no_writing_exams_have_estimate_without_criteria(self):
@@ -280,6 +334,40 @@ class Templates(unittest.TestCase):
         self.assertIn("Thiếu <essay>", w)
         self.assertIn("Không có <rules>", w)
         self.assertEqual(P.template_warnings(P.default_template()), [])
+
+    def test_english_only_warning_across_ui_languages(self):
+        for ui_code, prompt in (
+            ("en", "Only grade English. <essay> <rules>"),
+            ("vi", "Chỉ chấm tiếng Anh. <essay> <rules>"),
+            ("es", "Corrige solo en inglés. <essay> <rules>"),
+            ("de", "Nur Englisch korrigieren. <essay> <rules>"),
+            ("fr", "Corrige uniquement en anglais. <essay> <rules>"),
+            ("zh_CN", "只批改英语。<essay> <rules>"),
+            ("ja", "英語のみで添削。<essay> <rules>"),
+        ):
+            with lang(ui_code):
+                self.assertIn(i18n.t("p.warn.english_only"), P.template_warnings(prompt, "es"), ui_code)
+                self.assertNotIn(
+                    i18n.t("p.warn.english_only"),
+                    P.template_warnings("Write feedback in English. <essay> <rules>", "es"),
+                    ui_code,
+                )
+
+    def test_language_name_capitalization_by_ui(self):
+        with lang("vi"):
+            self.assertEqual(P.language_name("cs"), "tiếng Séc")
+        with lang("es"):
+            self.assertEqual(P.language_name("cs"), "checo")
+        with lang("fr"):
+            self.assertEqual(P.language_name("cs"), "tchèque")
+        with lang("en"):
+            self.assertEqual(P.language_name("cs"), "Czech")
+        with lang("de"):
+            self.assertEqual(P.language_name("cs"), "Tschechisch")
+        with lang("zh_CN"):
+            self.assertEqual(P.language_name("cs"), "捷克语")
+        with lang("ja"):
+            self.assertEqual(P.language_name("cs"), "チェコ語")
 
     def test_long_vocab_list_is_capped(self):
         many = [core.make_item(i, "D", f"word{i}", "x") for i in range(200)]

@@ -14,7 +14,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 
-from . import core, prompting
+from . import core, i18n, prompting
 from .i18n import t
 
 API = "https://openrouter.ai/api/v1"
@@ -77,8 +77,7 @@ def _name_key(name):
 
 
 def _builtin_names():
-    from .strings import STRINGS
-    return {_name_key(name) for code in core.LANGUAGES for name in STRINGS['language.' + code]}
+    return {_name_key(name) for code in core.LANGUAGES for name in i18n.all_values("language." + code)}
 
 
 def _active_language(value, custom):
@@ -135,7 +134,7 @@ class AiSettings:
             "exams": exams,
             "user_presets": user_presets,
             "preset": prompting.match_preset(profile, level, exam, user_presets, str(d.get("preset", ""))),
-            "ui_language": ui_language if ui_language in ("auto", "en", "vi") else "auto",
+            "ui_language": ui_language if (ui_language == i18n.AUTO or ui_language in i18n.LANGUAGES) else i18n.AUTO,
             "writing_language": writing_language,
             "field_map": _clean_field_map(d.get("field_map")),
             "custom_languages": custom,
@@ -179,8 +178,8 @@ class AiSettings:
                 for n, p in (fields["user_presets"] if isinstance(fields["user_presets"], dict) else {}).items()
                 if isinstance(n, str) and n.strip() and not prompting.is_reserved_name(n)
             }
-        if "ui_language" in fields and fields["ui_language"] not in ("auto", "en", "vi"):
-            fields["ui_language"] = "auto"
+        if "ui_language" in fields and fields["ui_language"] != i18n.AUTO and fields["ui_language"] not in i18n.LANGUAGES:
+            fields["ui_language"] = i18n.AUTO
         if "field_map" in fields:
             fields["field_map"] = _clean_field_map(fields["field_map"])
         if "writing_language" in fields:
@@ -292,11 +291,25 @@ def _s(v) -> str:
     return v.strip() if isinstance(v, str) else ""
 
 
+_VERDICT_UNUSED = (
+    "unused", "chưa dùng", "no usado", "no utilizada", "sin usar",
+    "unbenutzt", "nicht verwendet", "non utilisé", "inutilisé", "未使用",
+)
+_VERDICT_CORRECT = (
+    "correct", "đúng", "ok", "good", "tốt",
+    "correcto", "correcta", "bien",
+    "richtig", "korrekt", "gut",
+    "correcte", "bon",
+    "正确", "准确",
+    "正しい", "適切",
+)
+
+
 def _verdict(v) -> str:
-    s = _s(v).lower()  # models may answer in either language
-    if "unused" in s or "chưa dùng" in s:
+    s = _s(v).lower()  # models may answer in any interface language
+    if any(token in s for token in _VERDICT_UNUSED):
         return "unused"
-    if s in ("correct", "đúng", "ok", "good", "tốt"):
+    if s in _VERDICT_CORRECT:
         return "correct"
     return "inaccurate"
 

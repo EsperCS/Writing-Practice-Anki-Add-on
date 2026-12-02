@@ -411,7 +411,8 @@ assert loads == ["reviewed"]
 assert en.windowTitle() == "Writing Practice"
 assert en.preset_box.currentText() == "Daily practice"
 assert (en.level_box.currentText(), en.exam_box.currentText()) == ("Auto-detect", "No exam")
-assert settings_en.load()["profile"]["language"] == "en"  # new English users get English feedback by default
+assert settings_en.load()["profile"]["language"] == prompting.FEEDBACK_AUTO
+assert prompting.resolve_feedback_language(settings_en.load()["profile"]["language"], "en") == "en"
 assert en.progress.text() == "Used 0/2 words  ·  0 words", en.progress.text()
 assert en.btn_ai.text() == "AI feedback" and en.btn_copy.text() == "Copy prompt" and en.btn_topic.text() == "Suggest topic"
 assert [en.mode.itemText(i) for i in range(2)] == ["Reviewed today", "New cards today"]
@@ -458,7 +459,9 @@ assert [sde.tabs.tabText(i) for i in range(4)] == ["Connection", "Grading option
 assert sde.template.toPlainText() == prompting.default_template() and not VIET.search(sde.template.toPlainText())
 assert sde.preset_combo.currentText() == "Daily practice"
 assert_english("settings dialog", sde, skip=[sde.language])
-assert [sde.language.itemText(i) for i in range(3)] == ["Auto (follow Anki)", "English", "Tiếng Việt"]  # own-language names
+assert [sde.language.itemText(i) for i in range(sde.language.count())] == [
+    "Auto (follow Anki)", *(name for _, name in i18n.UI_LANGUAGES)
+]  # own-language names
 assert not VIET.search(" ".join(m["content"] for m in sde.preview_messages()))  # even the preview is English
 sde._preset_save_new("My style")
 assert sde.preset_combo.currentText() == "My style (yours)"
@@ -799,7 +802,9 @@ custom_tmp = tempfile.TemporaryDirectory()
 custom_store = core.Store(os.path.join(custom_tmp.name, "data.json"))
 custom_settings = ai.AiSettings(os.path.join(custom_tmp.name, "settings.json"))
 custom_dialog = ui.WritingDialog(None, loader_en, custom_store, {}, custom_settings, grader=grader)
-assert [custom_dialog.language_box.itemData(i) for i in range(custom_dialog.language_box.count())] == list(core.LANGUAGES)
+assert [custom_dialog.language_box.itemData(i) for i in range(custom_dialog.language_box.count())] == sorted(
+    core.LANGUAGES, key=lambda c: i18n.t(f"language.{c}").casefold()
+)
 assert not custom_dialog.btn_lang_edit.isEnabled() and not custom_dialog.btn_lang_remove.isEnabled()
 custom_dialog.editor.setPlainText("Draft text")
 real_language_dialog = ui.LanguageDialog
@@ -915,5 +920,42 @@ assert ui_dlg.table.rowCount() == 1
 dynamic_rows[:] = dynamic_rows[:2]  # remove deck "C"
 ui_dlg.refresh_items()
 assert ui_dlg.deck.currentData() is None and ui_dlg.table.rowCount() == 2
+
+# --- RTL direction for Arabic & offscreen sweep across all 7 UI languages
+rtl_settings = ai.AiSettings(os.path.join(tmp.name, "rtl", "settings.json"))
+rtl_store = core.Store(os.path.join(tmp.name, "rtl", "data.json"))
+rtl_dlg = ui.WritingDialog(None, loader_en, rtl_store, {}, rtl_settings, grader=grader)
+assert rtl_dlg.editor.layoutDirection() == Qt.LayoutDirection.LeftToRight
+rtl_dlg.language_box.setCurrentIndex(rtl_dlg.language_box.findData("ar"))
+assert rtl_dlg.editor.layoutDirection() == Qt.LayoutDirection.RightToLeft
+assert rtl_dlg.topic.layoutDirection() == Qt.LayoutDirection.RightToLeft
+rtl_dlg.language_box.setCurrentIndex(rtl_dlg.language_box.findData("en"))
+assert rtl_dlg.editor.layoutDirection() == Qt.LayoutDirection.LeftToRight
+assert rtl_dlg.topic.layoutDirection() == Qt.LayoutDirection.LeftToRight
+
+for ui_code in i18n.LANGUAGES:
+    i18n.set_language(ui_code)
+    sweep_dir = os.path.join(tmp.name, f"sweep_{ui_code}")
+    sweep_store = core.Store(os.path.join(sweep_dir, "data.json"))
+    sweep_settings = ai.AiSettings(os.path.join(sweep_dir, "settings.json"))
+    sweep_store.add_entry(ui.today(), "Sample", "Text", ["analyze"], 1, language="es")
+    w_dlg = ui.WritingDialog(None, loader_en, sweep_store, {}, sweep_settings, grader=grader, suggester=suggester, notetypes=lambda: NOTETYPES)
+    expected_langs = sorted(core.LANGUAGES, key=lambda c: i18n.t(f"language.{c}").casefold())
+    assert [w_dlg.language_box.itemData(i) for i in range(w_dlg.language_box.count())] == expected_langs
+    assert w_dlg.windowTitle() == i18n.t("main.title")
+    s_dlg = ui.AiSettingsDialog(None, sweep_settings, preview_data=w_dlg._preview_data, notetypes=lambda: NOTETYPES)
+    fb_box = s_dlg.fields["language"]
+    assert [fb_box.itemData(i) for i in range(fb_box.count())] == [
+        prompting.FEEDBACK_AUTO, prompting.FEEDBACK_TARGET, prompting.FEEDBACK_BOTH, *expected_langs
+    ]
+    preview = s_dlg.preview_messages()
+    assert len(preview) == 2 and not prompting.VAR_RE.findall(preview[1]["content"])
+    t_dlg = ui.TopicDialog(None, lambda avoid: suggester({"api_key": "k"}, [], "", avoid), {"key": None, "hint": "", "topics": [dict(t_) for t_ in TOPICS], "seen": [], "model": "m"})
+    assert t_dlg.listing.count() == 2
+    h_dlg = ui.HistoryDialog(None, sweep_store)
+    assert h_dlg.listing.count() == 1
+    l_dlg = ui.LanguageDialog(None, sweep_settings)
+    assert l_dlg.windowTitle() == i18n.t("lang.title_add")
+i18n.set_language("en")
 
 print("UI SMOKE OK")

@@ -72,6 +72,47 @@ class LanguageMatching(unittest.TestCase):
         self.assertEqual(core.used_items([item], "En hiver", "fr"), {1})
         self.assertEqual(core.used_items([item], "un météo bizarre", "fr"), set())
 
+    def test_new_languages_matching_and_counting(self):
+        cases = [
+            ("es", "canción", "Una canción nueva", "canciónes", 3),
+            ("de", "Straße", "DIE STRASSE IST LANG", "Straßen", 4),
+            ("pt", "ação", "Uma ação rápida", "ações", 3),
+            ("nl", "huis", "Een groot huis", "huisje", 3),
+            ("sv", "höst", "En kall höst", "höstens", 3),
+            ("pl", "książka", "Dobra książka", "książkach", 2),
+            ("id", "rumah", "Rumah besar", "perumahan", 2),
+        ]
+        for language, word, yes, no, expected_count in cases:
+            with self.subTest(language=language):
+                item = core.make_item(1, "deck", word, "")
+                self.assertEqual(core.used_items([item], yes, language), {1})
+                self.assertEqual(core.used_items([item], no, language), set())
+                self.assertEqual(core.count_words(yes, language), expected_count)
+
+    def test_turkish_dotted_and_dotless_i(self):
+        istanbul = core.make_item(1, "", "İstanbul", "")
+        self.assertEqual(core.used_items([istanbul], "istanbul", "tr"), {1})
+        self.assertEqual(core.used_items([istanbul], "I\u0307stanbul", "tr"), {1})
+        isik = core.make_item(2, "", "Işık", "")
+        self.assertEqual(core.used_items([isik], "ışık", "tr"), {2})
+        self.assertEqual(core.used_items([isik], "IŞIK", "tr"), {2})
+        self.assertEqual(core.used_items([isik], "işik", "tr"), set())
+        iki = core.make_item(3, "", "iki", "")
+        self.assertEqual(core.used_items([iki], "İKİ", "tr"), {3})
+        self.assertEqual(core.used_items([iki], "IKI", "tr"), set())
+
+    def test_thai_arabic_and_hindi_scripts(self):
+        self.assertEqual(core.count_words("สวัสดี ครับ", "th"), 7)
+        self.assertEqual(core.used_items([core.make_item(1, "", "สวัสดี", "")], "สวัสดีครับ", "th"), {1})
+
+        self.assertEqual(core.count_words("مَرْحَباً بِكُمْ", "ar"), 2)
+        self.assertEqual(core.used_items([core.make_item(1, "", "مَرْحَباً", "")], "مَرْحَباً بِكُمْ", "ar"), {1})
+        self.assertEqual(core.used_items([core.make_item(1, "", "سلام", "")], "سلامٌ", "ar"), set())
+
+        self.assertEqual(core.count_words("मैं हिन्दी सीखता हूँ।", "hi"), 4)
+        self.assertEqual(core.used_items([core.make_item(1, "", "कर", "")], "कर दो", "hi"), {1})
+        self.assertEqual(core.used_items([core.make_item(1, "", "कर", "")], "करि", "hi"), set())
+
 
 class FinnishMatching(unittest.TestCase):
     def test_forms(self):
@@ -187,13 +228,28 @@ class LanguagePrompts(unittest.TestCase):
         from writing_practice import i18n
         previous = i18n.lang()
         try:
-            for interface in ("en", "vi"):
+            for interface in i18n.LANGUAGES:
                 i18n.set_language(interface)
                 for code in prompting.LANGUAGE_NAMES:
                     with self.subTest(interface=interface, language=code):
                         self.assertTrue(prompting.is_default_template(prompting.default_template()))
         finally:
             i18n.set_language(previous)
+
+    def test_existing_custom_language_with_new_builtin_name_still_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "settings.json")
+            code = "xw-1234abcd"
+            core.write_json_atomic(path, {
+                "writing_language": code,
+                "custom_languages": {code: {"name": "Spanish", "notes": "LATAM", "removed": False}},
+            })
+            settings = ai.AiSettings(path)
+            loaded = settings.load()
+            self.assertEqual(loaded["writing_language"], code)
+            msg = prompting.compose_messages(loaded, "", "Hola", [], core.shorten)[1]["content"]
+            self.assertIn("Spanish", msg)
+            self.assertIn("LATAM", msg)
 
     def test_custom_template_is_not_mistaken_for_default(self):
         with tempfile.TemporaryDirectory() as tmp:
